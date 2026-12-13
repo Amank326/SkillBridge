@@ -23,7 +23,9 @@ const {
   getProviderProfile,
 } = require('./controllers/bookingController');
 
-dotenv.config({ path: path.join(__dirname, '.env') });
+if (!process.env.VERCEL) {
+  dotenv.config({ path: path.join(__dirname, '.env') });
+}
 
 const app = express();
 const server = http.createServer(app);
