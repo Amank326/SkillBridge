@@ -1,0 +1,151 @@
+const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
+
+/**
+ * User Schema
+ * - GeoJSON Point `location` with 2dsphere index for $near / radius queries
+ * - `addressText` for human-readable city/street display
+ * - `subscriptionTier` ('Free' | 'Pro') for provider SaaS limits & ranking boost
+ * - `isIdentityVerified` + `govtIdImage` + `identityStatus` for Blue Tick verification
+ */
+const userSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: [true, 'Name is required'],
+      trim: true,
+    },
+    email: {
+      type: String,
+      required: [true, 'Email is required'],
+      unique: true,
+      lowercase: true,
+      trim: true,
+      match: [/^\S+@\S+\.\S+$/, 'Please enter a valid email address'],
+    },
+    password: {
+      type: String,
+      required: [true, 'Password is required'],
+      minlength: [6, 'Password must be at least 6 characters'],
+      select: false,
+    },
+    role: {
+      type: String,
+      enum: ['customer', 'provider', 'admin'],
+      default: 'customer',
+    },
+    profileImage: {
+      type: String,
+      default: '',
+    },
+    addressText: {
+      type: String,
+      trim: true,
+      default: 'New Delhi, India',
+    },
+    location: {
+      type: {
+        type: String,
+        enum: ['Point'],
+        default: 'Point',
+      },
+      coordinates: {
+        // GeoJSON order: [longitude, latitude] (Bhilai/Durg default)
+        type: [Number],
+        default: [81.3414, 21.22636],
+      },
+    },
+    phone: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    bio: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    isVerified: {
+      type: Boolean,
+      default: function () {
+        return this.role !== 'provider';
+      },
+    },
+    isAvailable: {
+      type: Boolean,
+      default: true,
+    },
+    isEmergencyAvailable: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    availabilityStartHour: {
+      type: Number,
+      default: 9,
+      min: 0,
+      max: 23,
+    },
+    availabilityEndHour: {
+      type: Number,
+      default: 18,
+      min: 1,
+      max: 24,
+    },
+    availableTimeSlots: {
+      type: [String],
+      default: [
+        '09:00 AM - 11:00 AM',
+        '11:00 AM - 01:00 PM',
+        '02:00 PM - 04:00 PM',
+        '04:00 PM - 06:00 PM',
+      ],
+    },
+    govtIdImage: {
+      type: String,
+      default: '',
+    },
+    identityStatus: {
+      type: String,
+      enum: ['none', 'pending', 'verified', 'rejected'],
+      default: 'none',
+    },
+    isIdentityVerified: {
+      type: Boolean,
+      default: false,
+    },
+    subscriptionTier: {
+      type: String,
+      enum: ['Free', 'Pro'],
+      default: 'Free',
+    },
+    averageRating: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 5,
+    },
+    totalReviews: {
+      type: Number,
+      default: 0,
+    },
+  },
+  { timestamps: true }
+);
+
+userSchema.index({ location: '2dsphere' });
+
+// Hash password before persisting when modified
+userSchema.pre('save', async function (next) {
+  if (!this.isModified('password')) return next();
+  const salt = await bcrypt.genSalt(10);
+  this.password = await bcrypt.hash(this.password, salt);
+  next();
+});
+
+// Verify entered password against stored bcrypt hash
+userSchema.methods.comparePassword = async function (candidatePassword) {
+  return bcrypt.compare(candidatePassword, this.password);
+};
+
+module.exports = mongoose.model('User', userSchema);

@@ -1,0 +1,234 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { UserPlus, Crosshair } from 'lucide-react';
+import toast from 'react-hot-toast';
+import Navbar from '../components/organisms/Navbar';
+import FormField from '../components/molecules/FormField';
+import Button from '../components/atoms/Button';
+import { useAuth } from '../context/AuthContext';
+import { getDashboardByRole } from '../components/ProtectedRoute';
+import { validateSignupForm, isBackendUnavailableError } from '../utils/validators';
+
+export default function SignupPage() {
+  const { signup } = useAuth();
+  const navigate = useNavigate();
+
+  const [formData, setFormData] = useState({
+    name: '',
+    email: '',
+    password: '',
+    role: 'customer',
+    addressText: '',
+    lat: 21.22636,
+    lng: 81.3414,
+  });
+  const [detecting, setDetecting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [serverError, setServerError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleChange = (e) => {
+    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    setFieldErrors((prev) => ({ ...prev, [e.target.name]: '' }));
+  };
+
+  const handleDetectLocation = () => {
+    if (!navigator.geolocation) {
+      toast.error('Geolocation is not supported by your browser.');
+      return;
+    }
+
+    setDetecting(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setFormData((prev) => ({
+          ...prev,
+          lat: Number(latitude.toFixed(5)),
+          lng: Number(longitude.toFixed(5)),
+          addressText:
+            prev.addressText || `Lat ${latitude.toFixed(3)}, Lng ${longitude.toFixed(3)}`,
+        }));
+        setDetecting(false);
+        toast.success('GPS location detected!');
+      },
+      () => {
+        setDetecting(false);
+        toast.error('Unable to read GPS location. Using default city coordinates.');
+      },
+      { timeout: 6000 }
+    );
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setServerError('');
+
+    const errors = validateSignupForm(formData);
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const user = await signup({
+        name: formData.name,
+        email: formData.email,
+        password: formData.password,
+        role: formData.role,
+        addressText: formData.addressText || 'New Delhi, India',
+        location: {
+          type: 'Point',
+          coordinates: [Number(formData.lng), Number(formData.lat)],
+        },
+      });
+      toast.success('Account created successfully!');
+      navigate(getDashboardByRole(user.role), { replace: true });
+    } catch (err) {
+      const msg = isBackendUnavailableError(err)
+        ? 'Backend server is unreachable. Please start the server and try again.'
+        : err.response?.data?.message || 'Signup failed. Please try again.';
+      setServerError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50">
+      <Navbar />
+
+      <main className="flex-1 flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8">
+          <div className="text-center mb-6">
+            <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-3">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <h1 className="text-2xl font-bold text-slate-900">Create your account</h1>
+            <p className="text-sm text-slate-500 mt-1">
+              Join SkillBridge as a Customer or Service Provider
+            </p>
+          </div>
+
+          {serverError && (
+            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+              {serverError}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <div>
+              <FormField
+                label="Full Name"
+                name="name"
+                required
+                value={formData.name}
+                onChange={handleChange}
+                placeholder="Aarav Sharma"
+              />
+              {fieldErrors.name && (
+                <p className="text-xs text-red-600 mt-1">{fieldErrors.name}</p>
+              )}
+            </div>
+
+            <div>
+              <FormField
+                label="Email Address"
+                name="email"
+                type="email"
+                required
+                value={formData.email}
+                onChange={handleChange}
+                placeholder="you@example.com"
+              />
+              {fieldErrors.email && (
+                <p className="text-xs text-red-600 mt-1">{fieldErrors.email}</p>
+              )}
+            </div>
+
+            <div>
+              <FormField
+                label="Password"
+                name="password"
+                type="password"
+                required
+                minLength={6}
+                value={formData.password}
+                onChange={handleChange}
+                placeholder="Minimum 6 characters"
+              />
+              {fieldErrors.password && (
+                <p className="text-xs text-red-600 mt-1">{fieldErrors.password}</p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="role"
+                className="block text-sm font-medium text-slate-700 mb-1.5"
+              >
+                Account Role
+              </label>
+              <select
+                id="role"
+                name="role"
+                value={formData.role}
+                onChange={handleChange}
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+              >
+                <option value="customer">Customer (Find & Book Services)</option>
+                <option value="provider">Service Provider (Offer Services)</option>
+              </select>
+              {formData.role === 'provider' && (
+                <p className="text-xs text-amber-600 mt-1">
+                  Provider accounts start with verification pending until admin approval.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-sm font-medium text-slate-700">
+                  Address & GPS Location
+                </label>
+                <button
+                  type="button"
+                  onClick={handleDetectLocation}
+                  disabled={detecting}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  {detecting ? 'Detecting...' : 'Detect My Location'}
+                </button>
+              </div>
+              <input
+                type="text"
+                name="addressText"
+                value={formData.addressText}
+                onChange={handleChange}
+                placeholder="Connaught Place, New Delhi"
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+              />
+              <p className="text-[11px] text-slate-400">
+                GeoJSON Coordinates: [{formData.lng}, {formData.lat}]
+              </p>
+            </div>
+
+            <Button type="submit" disabled={submitting} className="w-full">
+              {submitting ? 'Creating account...' : 'Sign Up'}
+            </Button>
+          </form>
+
+          <p className="text-center text-sm text-slate-600 mt-6">
+            Already have an account?{' '}
+            <Link to="/login" className="font-semibold text-indigo-600 hover:underline">
+              Login
+            </Link>
+          </p>
+        </div>
+      </main>
+    </div>
+  );
+}

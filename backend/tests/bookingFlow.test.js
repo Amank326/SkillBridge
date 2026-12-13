@@ -1,0 +1,778 @@
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+process.env.JWT_SECRET = 'test_jwt_secret_skillbridge';
+process.env.NODE_ENV = 'test';
+
+const { server } = require('../server');
+const User = require('../models/User');
+const Service = require('../models/Service');
+const Booking = require('../models/Booking');
+const Review = require('../models/Review');
+const Notification = require('../models/Notification');
+const SearchLog = require('../models/SearchLog');
+const Message = require('../models/Message');
+
+let mongod;
+let baseUrl;
+
+const api = async (path, { method = 'GET', token, body } = {}) => {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+};
+
+describe('SkillBridge End-to-End Booking Flow Rules', () => {
+  let adminToken;
+  let customerToken;
+  let otherCustomerToken;
+  let providerToken;
+  let providerId;
+
+  before(async () => {
+    mongod = await MongoMemoryServer.create();
+    await mongoose.connect(mongod.getUri());
+
+    await new Promise((resolve) => {
+      server.listen(0, '127.0.0.1', () => {
+        const { port } = server.address();
+        baseUrl = `http://127.0.0.1:${port}/api`;
+        resolve();
+      });
+    });
+
+    // Seed Admin
+    await User.create({
+      name: 'Test Admin',
+      email: 'admin@test.com',
+      password: 'password123',
+      role: 'admin',
+      isVerified: true,
+    });
+    const adminLogin = await api('/auth/login', {
+      method: 'POST',
+      body: { email: 'admin@test.com', password: 'password123' },
+    });
+    adminToken = adminLogin.data.token;
+
+    // Signup Customer 1 & Customer 2
+    const cust1 = await api('/auth/signup', {
+      method: 'POST',
+      body: {
+        name: 'Customer One',
+        email: 'cust1@test.com',
+        password: 'password123',
+        role: 'customer',
+        location: { type: 'Point', coordinates: [81.3414, 21.22636] },
+      },
+    });
+    customerToken = cust1.data.token;
+
+    const cust2 = await api('/auth/signup', {
+      method: 'POST',
+      body: {
+        name: 'Customer Two',
+        email: 'cust2@test.com',
+        password: 'password123',
+        role: 'customer',
+        location: { type: 'Point', coordinates: [81.3414, 21.22636] },
+      },
+    });
+    otherCustomerToken = cust2.data.token;
+
+    // Signup Provider (unverified initially)
+    const prov = await api('/auth/signup', {
+      method: 'POST',
+      body: {
+        name: 'Provider Pro',
+        email: 'prov@test.com',
+        password: 'password123',
+        role: 'provider',
+        location: { type: 'Point', coordinates: [81.345, 21.228] },
+      },
+    });
+    providerToken = prov.data.token;
+    providerId = prov.data.user.id;
+
+    // Provider creates a service listing
+    await api('/services/profile', {
+      method: 'POST',
+      token: providerToken,
+      body: {
+        category: 'Electrician',
+        price: 500,
+        experience: 6,
+        description: 'Certified electrical diagnostics and panel repair.',
+      },
+    });
+  });
+
+  after(async () => {
+    await Promise.all([
+      Message.deleteMany({}),
+      SearchLog.deleteMany({}),
+      Notification.deleteMany({}),
+      Review.deleteMany({}),
+      Booking.deleteMany({}),
+      Service.deleteMany({}),
+      User.deleteMany({}),
+    ]);
+    await mongoose.disconnect();
+    await mongod.stop();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it('hides unapproved/offline providers and shows them once approved & available', async () => {
+    const beforeApprove = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=10'
+    );
+    assert.equal(beforeApprove.status, 200);
+    assert.equal(beforeApprove.data.providers.length, 0);
+
+    // Admin approves provider
+    const approveRes = await api(`/admin/approve-provider/${providerId}`, {
+      method: 'PUT',
+      token: adminToken,
+    });
+    assert.equal(approveRes.status, 200);
+
+    const afterApprove = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=10'
+    );
+    assert.equal(afterApprove.status, 200);
+    assert.equal(afterApprove.data.providers.length, 1);
+
+    // Provider toggles offline
+    const offRes = await api('/auth/availability', {
+      method: 'PATCH',
+      token: providerToken,
+      body: { isAvailable: false },
+    });
+    assert.equal(offRes.status, 200);
+    assert.equal(offRes.data.isAvailable, false);
+
+    const whileOffline = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=10'
+    );
+    assert.equal(whileOffline.data.providers.length, 0);
+
+    // Restore online
+    await api('/auth/availability', {
+      method: 'PATCH',
+      token: providerToken,
+      body: { isAvailable: true },
+    });
+  });
+
+  it('rejects past dates and prevents double booking of the same slot', async () => {
+    const pastRes = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: '2020-05-10',
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Sector 6, Bhilai',
+        problemDescription: 'MCB keeps tripping every evening',
+      },
+    });
+    assert.equal(pastRes.status, 400);
+
+    const futureDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
+    const firstBook = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: futureDate,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Sector 6, Bhilai',
+        problemDescription: 'MCB keeps tripping every evening',
+      },
+    });
+    assert.equal(firstBook.status, 201);
+    assert.equal(firstBook.data.booking.status, 'Pending');
+
+    // Second customer tries the exact same provider + date + slot
+    const doubleBook = await api('/bookings/book', {
+      method: 'POST',
+      token: otherCustomerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: futureDate,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Sector 4, Bhilai',
+        problemDescription: 'Short circuit in bedroom socket',
+      },
+    });
+    assert.equal(doubleBook.status, 409);
+  });
+
+  it('enforces allowed/forbidden status transitions and 4-digit startCode verification', async () => {
+    const futureDate = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
+    const created = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: futureDate,
+        timeSlot: '11:00 AM - 01:00 PM',
+        address: 'Sector 6, Bhilai',
+        problemDescription: 'Ceiling fan regulator replacement needed',
+      },
+    });
+    const bookingId = created.data.booking._id;
+
+    // Forbidden: Pending -> In Progress directly
+    const skipAccept = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'In Progress', startCode: '1234' },
+    });
+    assert.equal(skipAccept.status, 400);
+
+    // Forbidden: Customer cannot Accept
+    const custAccept = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: customerToken,
+      body: { status: 'Accepted' },
+    });
+    assert.equal(custAccept.status, 403);
+
+    // Allowed: Provider accepts -> generates 4-digit startCode
+    const acceptRes = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Accepted' },
+    });
+    assert.equal(acceptRes.status, 200);
+    assert.equal(acceptRes.data.booking.status, 'Accepted');
+    assert.equal(acceptRes.data.booking.startCode, undefined); // Hidden from provider!
+
+    // Customer sees startCode on GET /bookings/my-bookings
+    const custList = await api('/bookings/my-bookings', { token: customerToken });
+    const targetBooking = custList.data.bookings.find((b) => b._id === bookingId);
+    assert.match(targetBooking.startCode, /^\d{4}$/);
+
+    // Forbidden: Accepted -> Completed without In Progress
+    const skipStart = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Completed' },
+    });
+    assert.equal(skipStart.status, 400);
+
+    // Forbidden: Wrong 4-digit startCode
+    const wrongCode = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'In Progress', startCode: '0000' },
+    });
+    assert.equal(wrongCode.status, 400);
+
+    // Allowed: Correct 4-digit startCode -> In Progress
+    const validStart = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'In Progress', startCode: targetBooking.startCode },
+    });
+    assert.equal(validStart.status, 200);
+    assert.equal(validStart.data.booking.status, 'In Progress');
+
+    // Allowed: In Progress -> Completed
+    const completeRes = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Completed' },
+    });
+    assert.equal(completeRes.status, 200);
+    assert.equal(completeRes.data.booking.status, 'Completed');
+
+    // Forbidden: Customer cannot cancel Completed booking
+    const cancelCompleted = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: customerToken,
+      body: { status: 'Cancelled', reason: 'Changed my mind' },
+    });
+    assert.equal(cancelCompleted.status, 400);
+
+    // Review rules: non-owner blocked (403)
+    const otherReview = await api('/reviews/add', {
+      method: 'POST',
+      token: otherCustomerToken,
+      body: { bookingId, rating: 5, comment: 'Not my booking!' },
+    });
+    assert.equal(otherReview.status, 403);
+
+    // Review rules: valid owner review succeeds and updates provider averageRating
+    const validReview = await api('/reviews/add', {
+      method: 'POST',
+      token: customerToken,
+      body: { bookingId, rating: 4, comment: 'Clean and timely work!' },
+    });
+    assert.equal(validReview.status, 201);
+    assert.equal(validReview.data.providerRating.averageRating, 4);
+    assert.equal(validReview.data.providerRating.totalReviews, 1);
+
+    // Review rules: duplicate review blocked (400)
+    const dupReview = await api('/reviews/add', {
+      method: 'POST',
+      token: customerToken,
+      body: { bookingId, rating: 5, comment: 'Second review attempt' },
+    });
+    assert.equal(dupReview.status, 400);
+  });
+
+  it('requires reasons for Reject and Cancel (including while Accepted), persists notifications, and filters admin bookings', async () => {
+    const futureDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
+    // Booking A: Test Rejection with reason
+    const b1 = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: futureDate,
+        timeSlot: '02:00 PM - 04:00 PM',
+        address: 'Sector 6, Bhilai',
+        problemDescription: 'Inverter battery wiring check',
+      },
+    });
+    const b1Id = b1.data.booking._id;
+
+    // Review on Pending booking must be blocked
+    const earlyReview = await api('/reviews/add', {
+      method: 'POST',
+      token: customerToken,
+      body: { bookingId: b1Id, rating: 5, comment: 'Too early!' },
+    });
+    assert.equal(earlyReview.status, 400);
+
+    const rejectNoReason = await api(`/bookings/update-status/${b1Id}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Rejected' },
+    });
+    assert.equal(rejectNoReason.status, 400);
+
+    const rejectOk = await api(`/bookings/update-status/${b1Id}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Rejected', reason: 'Busy at another site' },
+    });
+    assert.equal(rejectOk.status, 200);
+    assert.equal(rejectOk.data.booking.status, 'Rejected');
+    assert.equal(rejectOk.data.booking.paymentStatus, 'Refunded');
+
+    // Booking B: Accept then Customer cancels while Accepted (with reason)
+    const b2 = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: futureDate,
+        timeSlot: '04:00 PM - 06:00 PM',
+        address: 'Sector 6, Bhilai',
+        problemDescription: 'Switchboard sparking issue',
+      },
+    });
+    const b2Id = b2.data.booking._id;
+
+    await api(`/bookings/update-status/${b2Id}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Accepted' },
+    });
+
+    const cancelNoReason = await api(`/bookings/update-status/${b2Id}`, {
+      method: 'PUT',
+      token: customerToken,
+      body: { status: 'Cancelled' },
+    });
+    assert.equal(cancelNoReason.status, 400);
+
+    const cancelOk = await api(`/bookings/update-status/${b2Id}`, {
+      method: 'PUT',
+      token: customerToken,
+      body: { status: 'Cancelled', reason: 'Issue resolved on my own' },
+    });
+    assert.equal(cancelOk.status, 200);
+    assert.equal(cancelOk.data.booking.status, 'Cancelled');
+    assert.equal(cancelOk.data.booking.paymentStatus, 'Refunded');
+
+    // Persisted Notifications check
+    const custNotifs = await api('/notifications', { token: customerToken });
+    assert.equal(custNotifs.status, 200);
+    assert.ok(custNotifs.data.notifications.length >= 2);
+    assert.ok(custNotifs.data.unreadCount >= 2);
+
+    await api('/notifications/read-all', { method: 'PUT', token: customerToken });
+    const custNotifsAfterRead = await api('/notifications', { token: customerToken });
+    assert.equal(custNotifsAfterRead.data.unreadCount, 0);
+
+    // Admin status filter check
+    const adminCompleted = await api('/admin/overview?status=Completed', {
+      token: adminToken,
+    });
+    assert.equal(adminCompleted.status, 200);
+    assert.equal(adminCompleted.data.bookings.length, 1);
+    assert.equal(adminCompleted.data.bookings[0].status, 'Completed');
+  });
+
+  it('supports Cash payment flow: Cash_Pending -> Completed -> Mark as Cash Received -> Paid', async () => {
+    const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
+    const cashBook = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: futureDate,
+        timeSlot: '04:00 PM - 06:00 PM',
+        address: 'Sector 6, Bhilai',
+        problemDescription: 'Outdoor porch light installation',
+        paymentMethod: 'Cash',
+      },
+    });
+    assert.equal(cashBook.status, 201);
+    assert.equal(cashBook.data.booking.paymentMethod, 'Cash');
+    assert.equal(cashBook.data.booking.paymentStatus, 'Cash_Pending');
+    assert.equal(cashBook.data.booking.isPaid, false);
+
+    const cashBookingId = cashBook.data.booking._id;
+
+    // Cannot mark cash received before completion
+    const prematureCash = await api(`/bookings/mark-cash-received/${cashBookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+    });
+    assert.equal(prematureCash.status, 400);
+
+    // Provider accepts -> Customer reads startCode -> Provider starts & completes
+    await api(`/bookings/update-status/${cashBookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Accepted' },
+    });
+
+    const custBookings = await api('/bookings/my-bookings', { token: customerToken });
+    const target = custBookings.data.bookings.find((b) => b._id === cashBookingId);
+
+    await api(`/bookings/update-status/${cashBookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'In Progress', startCode: target.startCode },
+    });
+
+    const completeCashRes = await api(`/bookings/update-status/${cashBookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Completed' },
+    });
+    assert.equal(completeCashRes.status, 200);
+    assert.ok(completeCashRes.data.booking.completedAt);
+
+    // Customer cannot mark cash received (403)
+    const custMark = await api(`/bookings/mark-cash-received/${cashBookingId}`, {
+      method: 'PUT',
+      token: customerToken,
+    });
+    assert.equal(custMark.status, 403);
+
+    // Provider marks cash received -> paymentStatus: 'Paid', isPaid: true
+    const cashReceived = await api(`/bookings/mark-cash-received/${cashBookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+    });
+    assert.equal(cashReceived.status, 200);
+    assert.equal(cashReceived.data.booking.paymentStatus, 'Paid');
+    assert.equal(cashReceived.data.booking.isPaid, true);
+    assert.ok(cashReceived.data.booking.completedAt);
+
+    // Customer cannot revert/cancel or release escrow after Cash Paid
+    const custRevertAfterPaid = await api(`/bookings/update-status/${cashBookingId}`, {
+      method: 'PUT',
+      token: customerToken,
+      body: { status: 'Cancelled', reason: 'Trying to revert after paying cash' },
+    });
+    assert.equal(custRevertAfterPaid.status, 400);
+
+    const custReleaseOnCash = await api(`/bookings/release-escrow/${cashBookingId}`, {
+      method: 'PUT',
+      token: customerToken,
+    });
+    assert.equal(custReleaseOnCash.status, 400);
+
+    // Duplicate call blocked
+    const dupCash = await api(`/bookings/mark-cash-received/${cashBookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+    });
+    assert.equal(dupCash.status, 400);
+  });
+
+  it('returns role-based transaction logs and Online vs Cash financial splits', async () => {
+    // Release escrow on the earlier completed Online booking so both Online & Cash settled earnings exist
+    const custBookings = await api('/bookings/my-bookings', { token: customerToken });
+    const onlineCompleted = custBookings.data.bookings.find(
+      (b) => b.status === 'Completed' && b.paymentMethod === 'Online' && b.paymentStatus === 'Held_in_Escrow'
+    );
+    assert.ok(onlineCompleted);
+
+    const escrowRelease = await api(`/bookings/release-escrow/${onlineCompleted._id}`, {
+      method: 'PUT',
+      token: customerToken,
+    });
+    assert.equal(escrowRelease.status, 200);
+    assert.equal(escrowRelease.data.booking.paymentStatus, 'Released');
+    assert.equal(escrowRelease.data.booking.isPaid, true);
+
+    const [custTx, provTx, adminTx] = await Promise.all([
+      api('/bookings/transactions', { token: customerToken }),
+      api('/bookings/transactions', { token: providerToken }),
+      api('/bookings/transactions', { token: adminToken }),
+    ]);
+
+    assert.equal(custTx.status, 200);
+    assert.equal(custTx.data.transactions.length, 2);
+    assert.equal(custTx.data.summary.totalSpent, 1000);
+
+    assert.equal(provTx.status, 200);
+    assert.equal(provTx.data.summary.onlineCollected, 500);
+    assert.equal(provTx.data.summary.cashCollected, 500);
+    assert.equal(provTx.data.summary.totalEarnings, 1000);
+
+    assert.equal(adminTx.status, 200);
+    assert.equal(adminTx.data.summary.onlineTransactionsCount, 1);
+    assert.equal(adminTx.data.summary.cashTransactionsCount, 1);
+    assert.equal(adminTx.data.summary.onlineVolume, 500);
+    assert.equal(adminTx.data.summary.cashVolume, 500);
+    assert.equal(adminTx.data.summary.totalPlatformVolume, 1000);
+  });
+
+  it('supports Smart Search mapping, Emergency filter, Availability Scheduler, Quick Book, and Rising Demand trends', async () => {
+    // 1. Smart Search: "Fan repair" maps internally to Electrician & logs SearchLog
+    const smartRes = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=15&search=Fan%20repair'
+    );
+    assert.equal(smartRes.status, 200);
+    assert.equal(smartRes.data.mappedCategory, 'Electrician');
+    assert.equal(smartRes.data.providers.length, 1);
+    assert.equal(smartRes.data.providers[0].category, 'Electrician');
+
+    // 2. Emergency Filter: initially hidden, then visible after Provider toggles Emergency ON
+    const emergencyBefore = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=15&emergency=true'
+    );
+    assert.equal(emergencyBefore.status, 200);
+    assert.equal(emergencyBefore.data.providers.length, 0);
+
+    const toggleEmerg = await api('/auth/availability', {
+      method: 'PATCH',
+      token: providerToken,
+      body: { isEmergencyAvailable: true },
+    });
+    assert.equal(toggleEmerg.status, 200);
+    assert.equal(toggleEmerg.data.isEmergencyAvailable, true);
+
+    const emergencyAfter = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=15&emergency=true'
+    );
+    assert.equal(emergencyAfter.status, 200);
+    assert.equal(emergencyAfter.data.providers.length, 1);
+    assert.equal(emergencyAfter.data.providers[0].isEmergencyAvailable, true);
+
+    // 3. Availability Time-Slot Scheduler: restrict provider to 9 AM - 1 PM (09-11 & 11-01)
+    const schedRes = await api('/auth/availability', {
+      method: 'PATCH',
+      token: providerToken,
+      body: { availabilityStartHour: 9, availabilityEndHour: 13 },
+    });
+    assert.equal(schedRes.status, 200);
+    assert.deepEqual(schedRes.data.availableTimeSlots, [
+      '09:00 AM - 11:00 AM',
+      '11:00 AM - 01:00 PM',
+    ]);
+
+    const futureDate = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
+    const disallowedSlot = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: futureDate,
+        timeSlot: '04:00 PM - 06:00 PM',
+        address: 'Sector 6, Bhilai',
+        problemDescription: 'Evening slot outside schedule test',
+      },
+    });
+    assert.equal(disallowedSlot.status, 400);
+
+    // 4. Quick Book: fails without saved phone/address, succeeds once saved on profile
+    const quickBeforeProfile = await api('/bookings/quick-book', {
+      method: 'POST',
+      token: customerToken,
+      body: { providerId, serviceCategory: 'Electrician' },
+    });
+    assert.equal(quickBeforeProfile.status, 400);
+
+    await api('/auth/profile', {
+      method: 'PUT',
+      token: customerToken,
+      body: {
+        addressText: 'Sector 9, Hospital Road, Bhilai',
+        phone: '+91 98765 00112',
+      },
+    });
+
+    const quickSuccess = await api('/bookings/quick-book', {
+      method: 'POST',
+      token: customerToken,
+      body: { providerId, serviceCategory: 'Electrician' },
+    });
+    assert.equal(quickSuccess.status, 201);
+    assert.equal(quickSuccess.data.booking.address, 'Sector 9, Hospital Road, Bhilai');
+    assert.ok(
+      ['09:00 AM - 11:00 AM', '11:00 AM - 01:00 PM'].includes(
+        quickSuccess.data.booking.timeSlot
+      )
+    );
+
+    // 5. Admin Rising Demand Trend Insights
+    const adminRes = await api('/admin/overview', { token: adminToken });
+    assert.equal(adminRes.status, 200);
+    assert.equal(adminRes.data.risingDemand.topCategory, 'Electrician');
+    assert.match(
+      adminRes.data.risingDemand.headline,
+      /Electrician services are trending this week\./
+    );
+  });
+
+  it('enforces chat status rules (Accepted/In Progress active, Pending blocked, Completed read-only) and unread counts', async () => {
+    const futureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
+    const created = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: futureDate,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Sector 6, Bhilai',
+        problemDescription: 'Chat lifecycle verification job',
+      },
+    });
+    assert.equal(created.status, 201);
+    const chatBookingId = created.data.booking._id;
+
+    // 1. Pending booking: sending chat blocked (400)
+    const pendingSend = await api(`/chat/${chatBookingId}`, {
+      method: 'POST',
+      token: customerToken,
+      body: { message: 'Hello before accept' },
+    });
+    assert.equal(pendingSend.status, 400);
+
+    // 2. Unauthorized third-party customer blocked (403)
+    const outsiderChat = await api(`/chat/${chatBookingId}`, {
+      token: otherCustomerToken,
+    });
+    assert.equal(outsiderChat.status, 403);
+
+    // 3. Provider accepts -> chat becomes active; customer sends, provider sees unread=1 -> opens chat -> unread clears
+    await api(`/bookings/update-status/${chatBookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Accepted' },
+    });
+
+    const activeSend = await api(`/chat/${chatBookingId}`, {
+      method: 'POST',
+      token: customerToken,
+      body: { message: 'Please call me on arrival.' },
+    });
+    assert.equal(activeSend.status, 201);
+    assert.equal(activeSend.data.message.message, 'Please call me on arrival.');
+
+    const provUnreadBefore = await api('/chat/unread-counts', { token: providerToken });
+    assert.equal(provUnreadBefore.status, 200);
+    assert.equal(provUnreadBefore.data.unreadByBooking[chatBookingId], 1);
+
+    const provHistory = await api(`/chat/${chatBookingId}`, { token: providerToken });
+    assert.equal(provHistory.status, 200);
+    assert.equal(provHistory.data.canChat, true);
+    assert.equal(provHistory.data.isReadOnly, false);
+    assert.equal(provHistory.data.messages.length, 1);
+
+    const provUnreadAfter = await api('/chat/unread-counts', { token: providerToken });
+    assert.equal(provUnreadAfter.data.unreadByBooking[chatBookingId], undefined);
+
+    // 4. Complete booking -> chat becomes Read-only; history preserved, new sends rejected (400)
+    const custList = await api('/bookings/my-bookings', { token: customerToken });
+    const bookingItem = custList.data.bookings.find((b) => b._id === chatBookingId);
+
+    await api(`/bookings/update-status/${chatBookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'In Progress', startCode: bookingItem.startCode },
+    });
+    await api(`/bookings/update-status/${chatBookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Completed' },
+    });
+
+    const sendAfterComplete = await api(`/chat/${chatBookingId}`, {
+      method: 'POST',
+      token: providerToken,
+      body: { message: 'Trying to chat after completion' },
+    });
+    assert.equal(sendAfterComplete.status, 400);
+
+    const completedHistory = await api(`/chat/${chatBookingId}`, { token: customerToken });
+    assert.equal(completedHistory.status, 200);
+    assert.equal(completedHistory.data.isReadOnly, true);
+    assert.equal(completedHistory.data.canChat, false);
+    assert.equal(completedHistory.data.messages.length, 1);
+
+    // 5. Admin can audit chat history in read-only mode
+    const adminAudit = await api(`/chat/${chatBookingId}`, { token: adminToken });
+    assert.equal(adminAudit.status, 200);
+    assert.equal(adminAudit.data.isReadOnly, true);
+    assert.equal(adminAudit.data.messages.length, 1);
+  });
+});

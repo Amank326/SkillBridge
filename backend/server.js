@@ -1,0 +1,271 @@
+const http = require('http');
+const path = require('path');
+const fs = require('fs');
+const express = require('express');
+const cors = require('cors');
+const dotenv = require('dotenv');
+const jwt = require('jsonwebtoken');
+const { Server } = require('socket.io');
+
+const connectDB = require('./config/db');
+const authRoutes = require('./routes/authRoutes');
+const bookingRoutes = require('./routes/bookingRoutes');
+const serviceRoutes = require('./routes/serviceRoutes');
+const reviewRoutes = require('./routes/reviewRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const chatRoutes = require('./routes/chatRoutes');
+const Message = require('./models/Message');
+const { authorizeBookingChat } = require('./controllers/chatController');
+const {
+  getNearbyProviders,
+  getProviderProfile,
+} = require('./controllers/bookingController');
+
+dotenv.config({ path: path.join(__dirname, '.env') });
+
+const app = express();
+const server = http.createServer(app);
+
+const allowedOrigin =
+  process.env.CLIENT_URL ||
+  (process.env.NODE_ENV === 'production' ? true : 'http://localhost:5173');
+
+// Configure Socket.io for real-time booking & status notifications
+const io = new Server(server, {
+  cors: {
+    origin: allowedOrigin,
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    credentials: true,
+  },
+});
+
+app.set('io', io);
+
+// Authenticate Socket.io handshake using JWT and join user-specific room
+io.use((socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token;
+    if (!token) {
+      return next(new Error('Authentication token required'));
+    }
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    socket.user = decoded;
+    next();
+  } catch (err) {
+    next(new Error('Invalid authentication token'));
+  }
+});
+
+io.on('connection', (socket) => {
+  if (socket.user?.id) {
+    socket.join(`user:${socket.user.id}`);
+  }
+  if (socket.user?.role) {
+    socket.join(`role:${socket.user.role}`);
+  }
+
+  // Join booking-specific chat room
+  socket.on('join_chat', async (payload, ack) => {
+    try {
+      const bookingId = typeof payload === 'string' ? payload : payload?.bookingId;
+      if (!bookingId || !socket.user?.id) {
+        if (typeof ack === 'function') ack({ ok: false, message: 'Invalid bookingId' });
+        return;
+      }
+
+      const auth = await authorizeBookingChat(bookingId, socket.user.id, socket.user.role);
+      if (auth.errorStatus) {
+        if (typeof ack === 'function') ack({ ok: false, message: auth.errorMessage });
+        return;
+      }
+
+      const roomName = `booking:${auth.booking._id.toString()}`;
+      socket.join(roomName);
+      if (typeof ack === 'function') {
+        ack({
+          ok: true,
+          room: roomName,
+          canChat: auth.canChat,
+          isReadOnly: auth.isReadOnly,
+        });
+      }
+    } catch (error) {
+      if (typeof ack === 'function') {
+        ack({ ok: false, message: error.message || 'Unable to join chat room' });
+      }
+    }
+  });
+
+  socket.on('leave_chat', (payload) => {
+    const bookingId = typeof payload === 'string' ? payload : payload?.bookingId;
+    if (bookingId) {
+      socket.leave(`booking:${bookingId}`);
+    }
+  });
+
+  // Real-time booking message delivery with status guard (Accepted / In Progress only)
+  socket.on('send_message', async (payload, ack) => {
+    try {
+      const { bookingId, message } = payload || {};
+      const text = String(message || '').trim();
+
+      if (!bookingId || !text) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, message: 'Booking ID and non-empty message are required' });
+        }
+        return;
+      }
+
+      if (text.length > 1500) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, message: 'Message cannot exceed 1500 characters' });
+        }
+        return;
+      }
+
+      const auth = await authorizeBookingChat(bookingId, socket.user.id, socket.user.role);
+      if (auth.errorStatus) {
+        if (typeof ack === 'function') ack({ ok: false, message: auth.errorMessage });
+        return;
+      }
+
+      if (!auth.canChat) {
+        if (typeof ack === 'function') {
+          ack({
+            ok: false,
+            message: `Chat is read-only when booking is ${auth.booking.status}.`,
+          });
+        }
+        return;
+      }
+
+      const receiverId = auth.isCustomer
+        ? auth.booking.provider._id
+        : auth.booking.customer._id;
+
+      const created = await Message.create({
+        bookingId: auth.booking._id,
+        senderId: socket.user.id,
+        receiverId,
+        message: text,
+        isRead: false,
+        timestamp: new Date(),
+      });
+
+      const populated = await Message.findById(created._id)
+        .populate('senderId', 'name role profileImage')
+        .populate('receiverId', 'name role profileImage');
+
+      const roomName = `booking:${auth.booking._id.toString()}`;
+      io.to(roomName).emit('receive_message', populated);
+      io.to(`user:${receiverId.toString()}`)
+        .except(roomName)
+        .emit('receive_message', populated);
+
+      if (typeof ack === 'function') {
+        ack({ ok: true, message: populated });
+      }
+    } catch (error) {
+      if (typeof ack === 'function') {
+        ack({ ok: false, message: error.message || 'Failed to send message' });
+      }
+    }
+  });
+
+  socket.on('mark_chat_read', async ({ bookingId } = {}) => {
+    try {
+      if (!bookingId || !socket.user?.id || socket.user.role === 'admin') return;
+      await Message.updateMany(
+        { bookingId, receiverId: socket.user.id, isRead: false },
+        { $set: { isRead: true } }
+      );
+    } catch {
+      // Ignore transient read receipt errors
+    }
+  });
+
+  socket.on('disconnect', () => {
+    // Socket.io removes disconnected sockets from rooms automatically
+  });
+});
+
+// Global Middleware
+app.use(
+  cors({
+    origin: allowedOrigin,
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '5mb' }));
+
+// Health Check Route
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', message: 'SkillBridge Backend API is running' });
+});
+
+// API Routes
+app.get('/api/providers/nearby', getNearbyProviders);
+app.get('/api/providers/:id', getProviderProfile);
+app.use('/api/auth', authRoutes);
+app.use('/api/bookings', bookingRoutes);
+app.use('/api/services', serviceRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/chat', chatRoutes);
+
+// Serve built React frontend static files in production (or whenever dist/ exists)
+const frontendDistPath = path.resolve(__dirname, '..', 'frontend', 'dist');
+if (process.env.NODE_ENV !== 'test' && fs.existsSync(frontendDistPath)) {
+  app.use(express.static(frontendDistPath));
+
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api')) return next();
+    const indexFile = path.join(frontendDistPath, 'index.html');
+    if (fs.existsSync(indexFile)) {
+      return res.sendFile(indexFile);
+    }
+    return next();
+  });
+}
+
+// 404 Handler for unknown API routes
+app.use((req, res) => {
+  res.status(404).json({ message: `Route not found: ${req.originalUrl}` });
+});
+
+// Global Error Handler
+app.use((err, req, res, next) => {
+  if (process.env.NODE_ENV !== 'production') {
+    console.error(err.message);
+  }
+  res.status(err.statusCode || 500).json({
+    message: err.message || 'Internal Server Error',
+  });
+});
+
+const PORT = process.env.PORT || 5000;
+
+const startServer = async () => {
+  const { usingMemoryDb } = await connectDB();
+
+  if (usingMemoryDb) {
+    const User = require('./models/User');
+    const count = await User.countDocuments();
+    if (count === 0) {
+      const { seedDatabase } = require('./seed');
+      await seedDatabase({ skipConnect: true, skipExit: true });
+    }
+  }
+
+  server.listen(PORT, () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
+};
+
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = { app, server, io };

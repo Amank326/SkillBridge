@@ -1,0 +1,1225 @@
+const Booking = require('../models/Booking');
+const Service = require('../models/Service');
+const User = require('../models/User');
+const Review = require('../models/Review');
+const SearchLog = require('../models/SearchLog');
+const { calculateDynamicPrice, calculateDistanceKm } = require('../utils/pricing');
+const { sendNotification } = require('../utils/notify');
+const {
+  ALLOWED_TIME_SLOTS,
+  resolveSmartSearch,
+  computeSlotsForHours,
+} = require('../utils/smartSearch');
+
+/**
+ * Parses a YYYY-MM-DD (or ISO) date string and timeSlot into a Date object and normalized key.
+ */
+const parseBookingDateAndSlot = (dateInput, timeSlot) => {
+  const slotObj = ALLOWED_TIME_SLOTS.find((s) => s.label === timeSlot);
+  if (!slotObj) {
+    return { error: 'Please select a valid time slot' };
+  }
+
+  const rawStr = String(dateInput || '').trim();
+  const datePart = rawStr.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+    return { error: 'Please provide a valid date in YYYY-MM-DD format' };
+  }
+
+  const [year, month, day] = datePart.split('-').map(Number);
+  const slotDateTime = new Date(year, month - 1, day, slotObj.startHour, 0, 0, 0);
+
+  if (Number.isNaN(slotDateTime.getTime())) {
+    return { error: 'Invalid booking date' };
+  }
+
+  return {
+    bookingDateKey: datePart,
+    slotDateTime,
+    startHour: slotObj.startHour,
+  };
+};
+
+/**
+ * Strips `startCode` before returning a booking object to a provider.
+ */
+const serializeForRole = (bookingDoc, role) => {
+  const obj = bookingDoc.toObject ? bookingDoc.toObject() : { ...bookingDoc };
+  if (role === 'provider') {
+    delete obj.startCode;
+  }
+  return obj;
+};
+
+const computeProviderMatchMetrics = async (providerIds) => {
+  if (!providerIds.length) return new Map();
+
+  const stats = await Booking.aggregate([
+    { $match: { provider: { $in: providerIds } } },
+    {
+      $group: {
+        _id: '$provider',
+        totalBookings: { $sum: 1 },
+        cancelledBookings: {
+          $sum: { $cond: [{ $eq: ['$status', 'Cancelled'] }, 1, 0] },
+        },
+      },
+    },
+  ]);
+
+  const map = new Map();
+  for (const row of stats) {
+    const cancellationRate =
+      row.totalBookings > 0 ? row.cancelledBookings / row.totalBookings : 0;
+    map.set(row._id.toString(), {
+      totalBookings: row.totalBookings,
+      cancellationRate: Math.max(cancellationRate, 0.05),
+    });
+  }
+  return map;
+};
+
+const logSearchActivity = async ({ searchTerm, category, smartSearch }) => {
+  try {
+    const hasSearch = Boolean(searchTerm && searchTerm.trim().length >= 2);
+    const hasCategory = Boolean(category && category.toLowerCase() !== 'all');
+    if (!hasSearch && !hasCategory) return;
+
+    const resolvedCategory =
+      smartSearch?.mappedCategory || (hasCategory ? category.trim() : '');
+    if (!resolvedCategory) return;
+
+    await SearchLog.create({
+      query: (searchTerm || '').trim(),
+      category: resolvedCategory,
+    });
+  } catch {
+    // Non-blocking telemetry
+  }
+};
+
+const enrichAndRankProviders = async ({
+  providersList,
+  servicesList,
+  customerCoords,
+  searchTerm,
+  smartSearch = null,
+  emergencyOnly = false,
+  sortByProximity = false,
+}) => {
+  const providerMap = new Map();
+  for (const prov of providersList) {
+    providerMap.set(prov._id.toString(), prov);
+  }
+
+  const metricsMap = await computeProviderMatchMetrics(
+    providersList.map((p) => p._id)
+  );
+
+  let results = servicesList
+    .filter((svc) => providerMap.has(svc.provider.toString()))
+    .map((svc) => {
+      const prov = providerMap.get(svc.provider.toString());
+      const metrics = metricsMap.get(prov._id.toString()) || {
+        totalBookings: 0,
+        cancellationRate: 0.05,
+      };
+      const avgRating = prov.averageRating || 0;
+      const successScore =
+        Math.round(
+          ((Math.max(metrics.totalBookings, 1) * Math.max(avgRating, 1)) /
+            metrics.cancellationRate) *
+            10
+        ) / 10;
+
+      const distanceKm = customerCoords
+        ? calculateDistanceKm(customerCoords, prov.location?.coordinates)
+        : null;
+
+      const surgeInfo = calculateDynamicPrice(svc.price, new Date());
+      const startHour = svc.availabilityStartHour ?? prov.availabilityStartHour ?? 9;
+      const endHour = svc.availabilityEndHour ?? prov.availabilityEndHour ?? 18;
+      const availableTimeSlots =
+        Array.isArray(svc.availableTimeSlots) && svc.availableTimeSlots.length > 0
+          ? svc.availableTimeSlots
+          : Array.isArray(prov.availableTimeSlots) && prov.availableTimeSlots.length > 0
+          ? prov.availableTimeSlots
+          : computeSlotsForHours(startHour, endHour);
+
+      return {
+        _id: prov._id,
+        serviceId: svc._id,
+        name: prov.name,
+        email: prov.email,
+        addressText: prov.addressText || 'Local Area',
+        location: prov.location || { type: 'Point', coordinates: [81.3414, 21.22636] },
+        distanceKm,
+        profileImage: prov.profileImage,
+        isVerified: prov.isVerified,
+        isAvailable: prov.isAvailable !== false,
+        isEmergencyAvailable: Boolean(prov.isEmergencyAvailable || svc.isEmergencyAvailable),
+        availabilityStartHour: startHour,
+        availabilityEndHour: endHour,
+        availableTimeSlots,
+        isIdentityVerified: Boolean(prov.isIdentityVerified),
+        subscriptionTier: prov.subscriptionTier || 'Free',
+        averageRating: avgRating,
+        totalReviews: prov.totalReviews ?? 0,
+        successScore,
+        isTopMatch: false,
+        category: svc.category,
+        price: svc.price,
+        surgePrice: surgeInfo.finalPrice,
+        isSurge: surgeInfo.isSurge,
+        surgeReason: surgeInfo.surgeReason,
+        experience: svc.experience ?? 1,
+        description: svc.description,
+      };
+    });
+
+  if (searchTerm && searchTerm.trim()) {
+    const term = searchTerm.trim().toLowerCase();
+    const smartInfo = smartSearch || resolveSmartSearch(term);
+    const matchedCats = new Set(
+      (smartInfo.matchedCategories || []).map((c) => c.toLowerCase())
+    );
+
+    results = results.filter(
+      (p) =>
+        p.name.toLowerCase().includes(term) ||
+        p.category.toLowerCase().includes(term) ||
+        (p.description && p.description.toLowerCase().includes(term)) ||
+        (p.addressText && p.addressText.toLowerCase().includes(term)) ||
+        matchedCats.has(p.category.toLowerCase())
+    );
+  }
+
+  if (emergencyOnly) {
+    results = results.filter(
+      (p) => p.isEmergencyAvailable && p.isAvailable !== false
+    );
+  }
+
+  // Flag top match only when there is genuine review/booking backing
+  if (results.length > 0) {
+    let bestIdx = -1;
+    let bestScore = 0;
+    for (let i = 0; i < results.length; i += 1) {
+      if (results[i].totalReviews > 0 && results[i].successScore > bestScore) {
+        bestScore = results[i].successScore;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      results[bestIdx].isTopMatch = true;
+    }
+  }
+
+  results.sort((a, b) => {
+    if (emergencyOnly) {
+      const distA = a.distanceKm !== null && a.distanceKm !== undefined ? a.distanceKm : Infinity;
+      const distB = b.distanceKm !== null && b.distanceKm !== undefined ? b.distanceKm : Infinity;
+      if (distA !== distB) return distA - distB;
+    }
+
+    const proDiff =
+      (b.subscriptionTier === 'Pro' ? 1 : 0) -
+      (a.subscriptionTier === 'Pro' ? 1 : 0);
+    if (proDiff !== 0) return proDiff;
+
+    if (sortByProximity && a.distanceKm !== null && b.distanceKm !== null) {
+      return a.distanceKm - b.distanceKm;
+    }
+
+    return b.successScore - a.successScore;
+  });
+
+  return results;
+};
+
+/**
+ * @desc    Customer sends a booking request (past date & double-booking protected)
+ * @route   POST /api/bookings/book
+ * @access  Private (Customer)
+ */
+const createBooking = async (req, res) => {
+  try {
+    const {
+      providerId,
+      serviceCategory,
+      date,
+      timeSlot,
+      address,
+      problemDescription,
+      customerCoordinates,
+      paymentMethod = 'Online',
+    } = req.body;
+
+    if (!['Online', 'Cash'].includes(paymentMethod)) {
+      return res.status(400).json({
+        message: 'Invalid paymentMethod. Must be Online or Cash.',
+      });
+    }
+
+    if (!providerId || !serviceCategory || !date || !timeSlot || !address || !problemDescription) {
+      return res.status(400).json({
+        message:
+          'providerId, serviceCategory, date, timeSlot, address, and problemDescription are required',
+      });
+    }
+
+    if (address.trim().length < 5) {
+      return res.status(400).json({ message: 'Please enter a complete address (min 5 characters)' });
+    }
+
+    if (problemDescription.trim().length < 5) {
+      return res.status(400).json({
+        message: 'Please describe the problem (min 5 characters)',
+      });
+    }
+
+    const parsed = parseBookingDateAndSlot(date, timeSlot);
+    if (parsed.error) {
+      return res.status(400).json({ message: parsed.error });
+    }
+
+    // Reject past dates or time slots that have already started
+    if (parsed.slotDateTime.getTime() < Date.now()) {
+      return res.status(400).json({
+        message: 'Cannot book a past date or time slot',
+      });
+    }
+
+    const provider = await User.findOne({
+      _id: providerId,
+      role: 'provider',
+      isVerified: true,
+    });
+    if (!provider) {
+      return res.status(404).json({
+        message: 'Verified service provider not found',
+      });
+    }
+
+    if (provider.isAvailable === false) {
+      return res.status(400).json({
+        message: 'This provider is currently offline and unavailable for booking',
+      });
+    }
+
+    if (provider._id.toString() === req.user._id.toString()) {
+      return res.status(400).json({ message: 'You cannot book your own service' });
+    }
+
+    // Prevent double booking of the same provider + date + timeSlot
+    const conflictingBooking = await Booking.findOne({
+      provider: provider._id,
+      bookingDateKey: parsed.bookingDateKey,
+      timeSlot,
+      status: { $in: ['Pending', 'Accepted', 'In Progress'] },
+    });
+
+    if (conflictingBooking) {
+      return res.status(409).json({
+        message: 'This provider is already booked for that date and time slot. Please choose another slot.',
+      });
+    }
+
+    const service = await Service.findOne({
+      provider: provider._id,
+      category: serviceCategory,
+    });
+
+    const allowedProviderSlots =
+      Array.isArray(service?.availableTimeSlots) && service.availableTimeSlots.length > 0
+        ? service.availableTimeSlots
+        : Array.isArray(provider.availableTimeSlots) && provider.availableTimeSlots.length > 0
+        ? provider.availableTimeSlots
+        : [];
+
+    if (allowedProviderSlots.length > 0 && !allowedProviderSlots.includes(timeSlot)) {
+      return res.status(400).json({
+        message: `Provider is not available for "${timeSlot}". Available slots: ${allowedProviderSlots.join(', ')}`,
+      });
+    }
+
+    const rawPrice = service ? service.price : 499;
+    const { basePrice, finalPrice, surgeMultiplier } = calculateDynamicPrice(
+      rawPrice,
+      parsed.slotDateTime
+    );
+
+    const coords =
+      Array.isArray(customerCoordinates) && customerCoordinates.length === 2
+        ? customerCoordinates.map(Number)
+        : req.user.location?.coordinates || [81.3414, 21.22636];
+
+    const initialPaymentStatus =
+      paymentMethod === 'Cash' ? 'Cash_Pending' : 'Held_in_Escrow';
+
+    const booking = await Booking.create({
+      customer: req.user._id,
+      provider: provider._id,
+      serviceCategory,
+      date: parsed.slotDateTime,
+      bookingDateKey: parsed.bookingDateKey,
+      timeSlot,
+      address: address.trim(),
+      problemDescription: problemDescription.trim(),
+      customerCoordinates: coords,
+      basePrice,
+      surgeMultiplier,
+      totalPrice: finalPrice,
+      status: 'Pending',
+      paymentMethod,
+      isPaid: false,
+      paymentStatus: initialPaymentStatus,
+      statusHistory: [
+        {
+          status: 'Pending',
+          note: `Requested for ${parsed.bookingDateKey} (${timeSlot}) • Payment: ${paymentMethod}`,
+          changedBy: 'customer',
+          timestamp: new Date(),
+        },
+      ],
+    });
+
+    const populatedBooking = await Booking.findById(booking._id)
+      .populate('customer', 'name email addressText location phone profileImage')
+      .populate(
+        'provider',
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+      );
+
+    await sendNotification({
+      io: req.app.get('io'),
+      userId: provider._id,
+      title: 'New Booking Request',
+      message:
+        paymentMethod === 'Cash'
+          ? `${req.user.name} requested ${serviceCategory} on ${parsed.bookingDateKey} (${timeSlot}) — ₹${finalPrice} Pay by Cash.`
+          : `${req.user.name} requested ${serviceCategory} on ${parsed.bookingDateKey} (${timeSlot}) — ₹${finalPrice} held in escrow.`,
+      type: 'new_booking',
+      bookingId: booking._id,
+      eventName: 'new_booking',
+      bookingPayload: serializeForRole(populatedBooking, 'provider'),
+    });
+
+    return res.status(201).json({
+      message:
+        paymentMethod === 'Cash'
+          ? 'Booking sent! You will pay the professional directly after service completion.'
+          : 'Booking request sent and payment locked in Escrow!',
+      booking: serializeForRole(populatedBooking, 'customer'),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to create booking',
+    });
+  }
+};
+
+/**
+ * @desc    Fetch bookings for logged-in customer or provider (strips startCode from provider)
+ * @route   GET /api/bookings/my-bookings
+ * @access  Private (Customer / Provider)
+ */
+const getMyBookings = async (req, res) => {
+  try {
+    const filter =
+      req.user.role === 'provider'
+        ? { provider: req.user._id }
+        : req.user.role === 'customer'
+        ? { customer: req.user._id }
+        : {};
+
+    let query = Booking.find(filter)
+      .populate('customer', 'name email addressText location phone profileImage')
+      .populate(
+        'provider',
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+      )
+      .sort({ createdAt: -1 });
+
+    if (req.user.role === 'provider') {
+      query = query.select('-startCode');
+    }
+
+    const bookings = await query;
+
+    return res.status(200).json({
+      bookings: bookings.map((b) => serializeForRole(b, req.user.role)),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to fetch bookings',
+    });
+  }
+};
+
+/**
+ * @desc    Strict booking status lifecycle transitions with 4-digit startCode & reasons
+ * @route   PUT /api/bookings/update-status/:id
+ * @access  Private (Customer / Provider)
+ */
+const updateBookingStatus = async (req, res) => {
+  try {
+    const { status, reason, startCode } = req.body;
+    const validStatuses = [
+      'Pending',
+      'Accepted',
+      'In Progress',
+      'Completed',
+      'Rejected',
+      'Cancelled',
+    ];
+
+    if (!validStatuses.includes(status)) {
+      return res.status(400).json({ message: 'Invalid status value' });
+    }
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    const isCustomer = booking.customer.toString() === req.user._id.toString();
+    const isProvider = booking.provider.toString() === req.user._id.toString();
+
+    if (!isCustomer && !isProvider) {
+      return res.status(403).json({ message: 'Not authorized to update this booking' });
+    }
+
+    let historyNote = '';
+
+    // Customer transitions: Pending | Accepted -> Cancelled (with reason)
+    if (isCustomer && !isProvider) {
+      if (
+        booking.isPaid ||
+        booking.paymentStatus === 'Paid' ||
+        booking.paymentStatus === 'Released'
+      ) {
+        return res.status(400).json({
+          message: 'Cannot modify or revert a booking after payment has been confirmed as Paid',
+        });
+      }
+
+      if (status !== 'Cancelled') {
+        return res.status(403).json({
+          message: 'Customers can only cancel bookings',
+        });
+      }
+
+      if (!['Pending', 'Accepted'].includes(booking.status)) {
+        return res.status(400).json({
+          message: `Cannot cancel a booking that is already ${booking.status}`,
+        });
+      }
+
+      if (!reason || reason.trim().length < 3) {
+        return res.status(400).json({
+          message: 'Please provide a cancellation reason (min 3 characters)',
+        });
+      }
+
+      booking.cancellationReason = reason.trim();
+      historyNote = `Cancelled by customer: ${booking.cancellationReason}`;
+    }
+
+    // Provider transitions
+    if (isProvider) {
+      if (booking.status === 'Pending' && status === 'Accepted') {
+        booking.startCode = String(Math.floor(1000 + Math.random() * 9000));
+        historyNote = 'Accepted by provider; 4-digit start code issued to customer';
+      } else if (booking.status === 'Pending' && status === 'Rejected') {
+        if (!reason || reason.trim().length < 3) {
+          return res.status(400).json({
+            message: 'Please provide a rejection reason (min 3 characters)',
+          });
+        }
+        booking.rejectionReason = reason.trim();
+        historyNote = `Rejected by provider: ${booking.rejectionReason}`;
+      } else if (booking.status === 'Accepted' && status === 'In Progress') {
+        if (!startCode || String(startCode).trim() !== String(booking.startCode)) {
+          return res.status(400).json({
+            message: 'Invalid 4-digit start code. Ask the customer for their start code.',
+          });
+        }
+        historyNote = '4-digit start code verified; service is In Progress';
+      } else if (booking.status === 'In Progress' && status === 'Completed') {
+        booking.completedAt = new Date();
+        historyNote = 'Service marked as Completed by provider';
+      } else {
+        return res.status(400).json({
+          message: `Cannot change booking status from ${booking.status} to ${status}`,
+        });
+      }
+    }
+
+    booking.status = status;
+    if (status === 'Cancelled' || status === 'Rejected') {
+      if (booking.paymentStatus === 'Held_in_Escrow') {
+        booking.paymentStatus = 'Refunded';
+      } else if (booking.paymentStatus === 'Cash_Pending') {
+        booking.paymentStatus = 'Pending';
+      }
+    }
+
+    booking.statusHistory.push({
+      status,
+      note: historyNote,
+      changedBy: req.user.role,
+      timestamp: new Date(),
+    });
+
+    await booking.save();
+
+    const populatedBooking = await Booking.findById(booking._id)
+      .populate('customer', 'name email addressText location phone profileImage')
+      .populate(
+        'provider',
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+      );
+
+    const targetUserId = isProvider ? booking.customer : booking.provider;
+    const recipientRole = isProvider ? 'customer' : 'provider';
+
+    const statusMessageMap = {
+      Accepted: `${populatedBooking.provider?.name} accepted your ${booking.serviceCategory} booking! Your 4-digit start code is ${booking.startCode}.`,
+      Rejected: `${populatedBooking.provider?.name} rejected your booking: ${booking.rejectionReason}.`,
+      'In Progress': `${populatedBooking.provider?.name} verified the start code and began working!`,
+      Completed:
+        booking.paymentMethod === 'Cash'
+          ? `${populatedBooking.provider?.name} completed your job. Please pay ₹${booking.totalPrice} directly in cash.`
+          : `${populatedBooking.provider?.name} completed your job. Click "Job Satisfied" to release escrow and leave a review.`,
+      Cancelled: `${populatedBooking.customer?.name} cancelled the booking: ${booking.cancellationReason}.`,
+    };
+
+    await sendNotification({
+      io: req.app.get('io'),
+      userId: targetUserId,
+      title: `Booking ${status}`,
+      message: statusMessageMap[status] || `Booking updated to ${status}`,
+      type: 'status_update',
+      bookingId: booking._id,
+      eventName: 'status_update',
+      bookingPayload: serializeForRole(populatedBooking, recipientRole),
+    });
+
+    return res.status(200).json({
+      message: `Booking marked as ${status}`,
+      booking: serializeForRole(populatedBooking, req.user.role),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to update booking status',
+    });
+  }
+};
+
+/**
+ * @desc    Customer confirms satisfaction and releases Escrow funds to Provider
+ * @route   PUT /api/bookings/release-escrow/:id
+ * @access  Private (Customer)
+ */
+const releaseEscrow = async (req, res) => {
+  try {
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    if (booking.customer.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the customer can release escrow' });
+    }
+
+    if (booking.status !== 'Completed') {
+      return res.status(400).json({
+        message: 'Escrow can only be released after the job is Completed',
+      });
+    }
+
+    if (booking.paymentMethod === 'Cash') {
+      return res.status(400).json({
+        message: 'Cash bookings must be marked as received by the provider',
+      });
+    }
+
+    if (booking.paymentStatus === 'Released' || booking.paymentStatus === 'Paid' || booking.isPaid) {
+      return res.status(400).json({ message: 'Payment already released or marked as Paid' });
+    }
+
+    booking.paymentStatus = 'Released';
+    booking.isPaid = true;
+    booking.completedAt = booking.completedAt || new Date();
+    booking.statusHistory.push({
+      status: 'Escrow Released',
+      note: `Customer confirmed satisfaction; ₹${booking.totalPrice} released`,
+      changedBy: 'customer',
+      timestamp: new Date(),
+    });
+    await booking.save();
+
+    const populatedBooking = await Booking.findById(booking._id)
+      .populate('customer', 'name email addressText location phone profileImage')
+      .populate(
+        'provider',
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+      );
+
+    await sendNotification({
+      io: req.app.get('io'),
+      userId: booking.provider,
+      title: 'Escrow Payment Released!',
+      message: `${req.user.name} confirmed satisfaction! ₹${booking.totalPrice} released to your earnings.`,
+      type: 'escrow_released',
+      bookingId: booking._id,
+      eventName: 'status_update',
+      bookingPayload: serializeForRole(populatedBooking, 'provider'),
+    });
+
+    return res.status(200).json({
+      message: `₹${booking.totalPrice} released from Escrow to provider!`,
+      booking: serializeForRole(populatedBooking, 'customer'),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to release escrow',
+    });
+  }
+};
+
+/**
+ * @desc    Fetch verified AND available providers filtered by category + Smart Search + Emergency
+ * @route   GET /api/bookings/providers/:category
+ * @access  Public
+ */
+const getVerifiedProvidersByCategory = async (req, res) => {
+  try {
+    const { category } = req.params;
+    const { search, lat, lng, emergency } = req.query;
+    const emergencyOnly = String(emergency) === 'true';
+    const smartSearch = resolveSmartSearch(search);
+
+    const serviceQuery = {};
+    if (category && category.toLowerCase() !== 'all') {
+      serviceQuery.category = new RegExp(`^${category}$`, 'i');
+    }
+
+    const userFilter = {
+      role: 'provider',
+      isVerified: true,
+      isAvailable: { $ne: false },
+    };
+    if (emergencyOnly) {
+      userFilter.isEmergencyAvailable = true;
+    }
+
+    const [providersList, servicesList] = await Promise.all([
+      User.find(userFilter).select('-password -govtIdImage'),
+      Service.find(serviceQuery),
+    ]);
+
+    const customerCoords =
+      lat !== undefined && lng !== undefined && lat !== '' && lng !== ''
+        ? [Number(lng), Number(lat)]
+        : null;
+
+    const providers = await enrichAndRankProviders({
+      providersList,
+      servicesList,
+      customerCoords,
+      searchTerm: search,
+      smartSearch,
+      emergencyOnly,
+      sortByProximity: Boolean(customerCoords),
+    });
+
+    await logSearchActivity({ searchTerm: search, category, smartSearch });
+
+    return res.status(200).json({
+      providers,
+      mappedCategory: smartSearch.mappedCategory,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to fetch verified providers',
+    });
+  }
+};
+
+/**
+ * @desc    GeoJSON $near radius search with Smart Search & Emergency sorting
+ * @route   GET /api/bookings/providers/nearby?lat=xx&lng=yy&radius=10
+ * @access  Public
+ */
+const getNearbyProviders = async (req, res) => {
+  try {
+    const {
+      lat,
+      lng,
+      radius = 10,
+      category = 'All',
+      search = '',
+      emergency,
+    } = req.query;
+
+    const parsedLat = Number(lat);
+    const parsedLng = Number(lng);
+    const radiusKm = Math.max(1, Number(radius) || 10);
+    const emergencyOnly = String(emergency) === 'true';
+    const smartSearch = resolveSmartSearch(search);
+
+    if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
+      return res.status(400).json({
+        message: 'Valid lat and lng query parameters are required',
+      });
+    }
+
+    const customerCoords = [parsedLng, parsedLat];
+
+    const serviceQuery = {};
+    if (category && category.toLowerCase() !== 'all') {
+      serviceQuery.category = new RegExp(`^${category}$`, 'i');
+    }
+
+    const userQuery = {
+      role: 'provider',
+      isVerified: true,
+      isAvailable: { $ne: false },
+      location: {
+        $near: {
+          $geometry: { type: 'Point', coordinates: customerCoords },
+          $maxDistance: radiusKm * 1000,
+        },
+      },
+    };
+    if (emergencyOnly) {
+      userQuery.isEmergencyAvailable = true;
+    }
+
+    const [nearbyProviders, servicesList] = await Promise.all([
+      User.find(userQuery).select('-password -govtIdImage'),
+      Service.find(serviceQuery),
+    ]);
+
+    const providers = await enrichAndRankProviders({
+      providersList: nearbyProviders,
+      servicesList,
+      customerCoords,
+      searchTerm: search,
+      smartSearch,
+      emergencyOnly,
+      sortByProximity: true,
+    });
+
+    await logSearchActivity({ searchTerm: search, category, smartSearch });
+
+    return res.status(200).json({
+      providers,
+      mappedCategory: smartSearch.mappedCategory,
+      center: { lat: parsedLat, lng: parsedLng },
+      radiusKm,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to search nearby providers',
+    });
+  }
+};
+
+/**
+ * @desc    Fetch public Provider Profile with services, real reviews, and distance
+ * @route   GET /api/bookings/provider-profile/:id (and /api/providers/:id)
+ * @access  Public
+ */
+const getProviderProfile = async (req, res) => {
+  try {
+    const { lat, lng } = req.query;
+    const provider = await User.findOne({
+      _id: req.params.id,
+      role: 'provider',
+      isVerified: true,
+    }).select('-password -govtIdImage');
+
+    if (!provider) {
+      return res.status(404).json({ message: 'Verified service provider not found' });
+    }
+
+    const [services, reviews] = await Promise.all([
+      Service.find({ provider: provider._id }).sort({ price: 1 }),
+      Review.find({ provider: provider._id })
+        .populate('customer', 'name profileImage')
+        .sort({ createdAt: -1 }),
+    ]);
+
+    const customerCoords =
+      lat !== undefined && lng !== undefined && lat !== '' && lng !== ''
+        ? [Number(lng), Number(lat)]
+        : null;
+
+    const distanceKm = customerCoords
+      ? calculateDistanceKm(customerCoords, provider.location?.coordinates)
+      : null;
+
+    const startingPrice =
+      services.length > 0 ? Math.min(...services.map((s) => s.price)) : null;
+    const maxExperience =
+      services.length > 0 ? Math.max(...services.map((s) => s.experience ?? 1)) : 0;
+
+    return res.status(200).json({
+      provider,
+      services,
+      reviews,
+      distanceKm,
+      startingPrice,
+      maxExperience,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to load provider profile',
+    });
+  }
+};
+
+/**
+ * @desc    Provider confirms cash payment has been received after service completion
+ * @route   PUT /api/bookings/mark-cash-received/:id
+ * @access  Private (Provider)
+ */
+const markCashReceived = async (req, res) => {
+  try {
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    if (booking.provider.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        message: 'Only the assigned provider can confirm cash receipt',
+      });
+    }
+
+    if (booking.paymentMethod !== 'Cash') {
+      return res.status(400).json({
+        message: 'This booking is not a Cash payment booking',
+      });
+    }
+
+    if (booking.status !== 'Completed') {
+      return res.status(400).json({
+        message: 'Cash receipt can only be marked after the service is Completed',
+      });
+    }
+
+    if (booking.paymentStatus === 'Paid' || booking.isPaid) {
+      return res.status(400).json({
+        message: 'Cash payment has already been marked as Paid',
+      });
+    }
+
+    booking.paymentStatus = 'Paid';
+    booking.isPaid = true;
+    booking.completedAt = booking.completedAt || new Date();
+    booking.statusHistory.push({
+      status: 'Paid',
+      note: `Provider confirmed ₹${booking.totalPrice} cash received`,
+      changedBy: 'provider',
+      timestamp: new Date(),
+    });
+    await booking.save();
+
+    const populatedBooking = await Booking.findById(booking._id)
+      .populate('customer', 'name email addressText location phone profileImage')
+      .populate(
+        'provider',
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+      );
+
+    await sendNotification({
+      io: req.app.get('io'),
+      userId: booking.customer,
+      title: 'Cash Payment Confirmed',
+      message: `${req.user.name} marked your ₹${booking.totalPrice} cash payment as Paid. Thank you!`,
+      type: 'cash_paid',
+      bookingId: booking._id,
+      eventName: 'status_update',
+      bookingPayload: serializeForRole(populatedBooking, 'customer'),
+    });
+
+    return res.status(200).json({
+      message: 'Cash payment marked as Paid!',
+      booking: serializeForRole(populatedBooking, 'provider'),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to mark cash as received',
+    });
+  }
+};
+
+/**
+ * @desc    Fetch completed/paid transaction logs & financial summary by role
+ * @route   GET /api/bookings/transactions
+ * @access  Private (Customer / Provider / Admin)
+ */
+const getTransactionHistory = async (req, res) => {
+  try {
+    const completedOrPaidFilter = {
+      $or: [
+        { status: 'Completed' },
+        { paymentStatus: { $in: ['Paid', 'Released'] } },
+        { isPaid: true },
+      ],
+    };
+
+    const roleFilter =
+      req.user.role === 'provider'
+        ? { provider: req.user._id, ...completedOrPaidFilter }
+        : req.user.role === 'customer'
+        ? { customer: req.user._id, ...completedOrPaidFilter }
+        : completedOrPaidFilter;
+
+    const bookings = await Booking.find(roleFilter)
+      .select('-startCode')
+      .populate('customer', 'name email addressText phone')
+      .populate('provider', 'name email addressText phone')
+      .sort({ completedAt: -1, updatedAt: -1 });
+
+    const transactions = bookings.map((b) => serializeForRole(b, req.user.role));
+
+    const isSettled = (b) =>
+      Boolean(b.isPaid) || b.paymentStatus === 'Paid' || b.paymentStatus === 'Released';
+
+    const onlineTransactions = transactions.filter(
+      (b) => (b.paymentMethod || 'Online') !== 'Cash'
+    );
+    const cashTransactions = transactions.filter((b) => b.paymentMethod === 'Cash');
+
+    const onlineSettledVolume = onlineTransactions
+      .filter(isSettled)
+      .reduce((sum, b) => sum + (b.totalPrice || 0), 0);
+    const cashSettledVolume = cashTransactions
+      .filter(isSettled)
+      .reduce((sum, b) => sum + (b.totalPrice || 0), 0);
+
+    const onlineTotalVolume = onlineTransactions.reduce(
+      (sum, b) => sum + (b.totalPrice || 0),
+      0
+    );
+    const cashTotalVolume = cashTransactions.reduce(
+      (sum, b) => sum + (b.totalPrice || 0),
+      0
+    );
+
+    const totalVolume = transactions.reduce((sum, b) => sum + (b.totalPrice || 0), 0);
+    const settledVolume = onlineSettledVolume + cashSettledVolume;
+    const pendingVolume = Math.max(0, totalVolume - settledVolume);
+
+    return res.status(200).json({
+      transactions,
+      summary: {
+        totalTransactions: transactions.length,
+        totalSpent: totalVolume,
+        totalEarnings: settledVolume,
+        onlineCollected: onlineSettledVolume,
+        cashCollected: cashSettledVolume,
+        pendingClearance: pendingVolume,
+        totalPlatformVolume: totalVolume,
+        settledVolume,
+        pendingVolume,
+        onlineTransactionsCount: onlineTransactions.length,
+        onlineVolume: onlineTotalVolume,
+        cashTransactionsCount: cashTransactions.length,
+        cashVolume: cashTotalVolume,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to fetch transaction history',
+    });
+  }
+};
+
+/**
+ * @desc    1-Click Quick Book using Customer's saved profile address & phone + earliest available slot
+ * @route   POST /api/bookings/quick-book
+ * @access  Private (Customer)
+ */
+const quickBook = async (req, res) => {
+  try {
+    const { providerId, serviceCategory, paymentMethod = 'Online' } = req.body;
+
+    if (!['Online', 'Cash'].includes(paymentMethod)) {
+      return res.status(400).json({ message: 'Invalid paymentMethod' });
+    }
+
+    if (!providerId) {
+      return res.status(400).json({ message: 'providerId is required' });
+    }
+
+    const savedAddress = String(req.user.addressText || '').trim();
+    const savedPhone = String(req.user.phone || '').trim();
+
+    if (savedAddress.length < 5) {
+      return res.status(400).json({
+        message: 'Please save your delivery address in Profile before using Quick Book.',
+      });
+    }
+
+    if (savedPhone.length < 5) {
+      return res.status(400).json({
+        message: 'Please save your phone number in Profile before using Quick Book.',
+      });
+    }
+
+    const provider = await User.findOne({
+      _id: providerId,
+      role: 'provider',
+      isVerified: true,
+    });
+    if (!provider) {
+      return res.status(404).json({ message: 'Verified service provider not found' });
+    }
+
+    if (provider.isAvailable === false) {
+      return res.status(400).json({
+        message: 'This provider is currently offline and unavailable for booking',
+      });
+    }
+
+    if (provider._id.toString() === req.user._id.toString()) {
+      return res.status(400).json({ message: 'You cannot book your own service' });
+    }
+
+    const service = serviceCategory
+      ? await Service.findOne({ provider: provider._id, category: serviceCategory })
+      : await Service.findOne({ provider: provider._id }).sort({ price: 1 });
+
+    const resolvedCategory = service?.category || serviceCategory || 'General Service';
+    const providerSlots =
+      Array.isArray(service?.availableTimeSlots) && service.availableTimeSlots.length > 0
+        ? service.availableTimeSlots
+        : Array.isArray(provider.availableTimeSlots) && provider.availableTimeSlots.length > 0
+        ? provider.availableTimeSlots
+        : computeSlotsForHours(
+            provider.availabilityStartHour ?? 9,
+            provider.availabilityEndHour ?? 18
+          );
+
+    // Find earliest unbooked slot over the next 7 days starting tomorrow
+    let chosenDateKey = '';
+    let chosenSlot = '';
+    let chosenDateTime = null;
+
+    for (let dayOffset = 1; dayOffset <= 7 && !chosenSlot; dayOffset += 1) {
+      const candidate = new Date(Date.now() + dayOffset * 24 * 60 * 60 * 1000);
+      const dateKey = candidate.toISOString().slice(0, 10);
+
+      const existingBookings = await Booking.find({
+        provider: provider._id,
+        bookingDateKey: dateKey,
+        status: { $in: ['Pending', 'Accepted', 'In Progress'] },
+      }).select('timeSlot');
+
+      const busySet = new Set(existingBookings.map((b) => b.timeSlot));
+      const openSlot = providerSlots.find((slot) => !busySet.has(slot));
+      if (openSlot) {
+        const parsed = parseBookingDateAndSlot(dateKey, openSlot);
+        if (!parsed.error) {
+          chosenDateKey = parsed.bookingDateKey;
+          chosenSlot = openSlot;
+          chosenDateTime = parsed.slotDateTime;
+        }
+      }
+    }
+
+    if (!chosenSlot || !chosenDateTime) {
+      return res.status(409).json({
+        message: 'No open slots found in the next 7 days for Quick Book. Please choose a custom date.',
+      });
+    }
+
+    const rawPrice = service ? service.price : 499;
+    const { basePrice, finalPrice, surgeMultiplier } = calculateDynamicPrice(
+      rawPrice,
+      chosenDateTime
+    );
+
+    const coords =
+      Array.isArray(req.user.location?.coordinates) && req.user.location.coordinates.length === 2
+        ? req.user.location.coordinates
+        : [81.3414, 21.22636];
+
+    const initialPaymentStatus =
+      paymentMethod === 'Cash' ? 'Cash_Pending' : 'Held_in_Escrow';
+
+    const booking = await Booking.create({
+      customer: req.user._id,
+      provider: provider._id,
+      serviceCategory: resolvedCategory,
+      date: chosenDateTime,
+      bookingDateKey: chosenDateKey,
+      timeSlot: chosenSlot,
+      address: savedAddress,
+      problemDescription: `Quick Book request for ${resolvedCategory} (Contact: ${savedPhone})`,
+      customerCoordinates: coords,
+      basePrice,
+      surgeMultiplier,
+      totalPrice: finalPrice,
+      status: 'Pending',
+      paymentMethod,
+      isPaid: false,
+      paymentStatus: initialPaymentStatus,
+      statusHistory: [
+        {
+          status: 'Pending',
+          note: `Quick Booked for ${chosenDateKey} (${chosenSlot}) • Contact: ${savedPhone}`,
+          changedBy: 'customer',
+          timestamp: new Date(),
+        },
+      ],
+    });
+
+    const populatedBooking = await Booking.findById(booking._id)
+      .populate('customer', 'name email addressText location phone profileImage')
+      .populate(
+        'provider',
+        'name email addressText location phone profileImage isVerified isAvailable isEmergencyAvailable availableTimeSlots availabilityStartHour availabilityEndHour isIdentityVerified subscriptionTier averageRating totalReviews'
+      );
+
+    await sendNotification({
+      io: req.app.get('io'),
+      userId: provider._id,
+      title: 'New Quick Book Request',
+      message: `${req.user.name} quick-booked ${resolvedCategory} for ${chosenDateKey} (${chosenSlot}) — Call: ${savedPhone}.`,
+      type: 'new_booking',
+      bookingId: booking._id,
+      eventName: 'new_booking',
+      bookingPayload: serializeForRole(populatedBooking, 'provider'),
+    });
+
+    return res.status(201).json({
+      message: `Quick Book confirmed for ${chosenDateKey} (${chosenSlot}) at ${savedAddress}!`,
+      booking: serializeForRole(populatedBooking, 'customer'),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Quick Book failed',
+    });
+  }
+};
+
+module.exports = {
+  ALLOWED_TIME_SLOTS,
+  createBooking,
+  quickBook,
+  getMyBookings,
+  getTransactionHistory,
+  updateBookingStatus,
+  releaseEscrow,
+  markCashReceived,
+  getVerifiedProvidersByCategory,
+  getNearbyProviders,
+  getProviderProfile,
+};
