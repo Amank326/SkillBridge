@@ -197,7 +197,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50">
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
       <Navbar />
 
       <motion.main
@@ -208,16 +208,16 @@ export default function ProfilePage() {
       >
         <Link
           to={getDashboardByRole(role)}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-indigo-600 mb-6"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 mb-6"
         >
           <ArrowLeft className="w-4 h-4" />
           Back to Dashboard
         </Link>
 
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 sm:p-8">
           {/* Avatar Upload Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-5 pb-6 border-b border-slate-100">
-            <div className="relative w-20 h-20 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 overflow-hidden border border-indigo-100">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5 pb-6 border-b border-slate-100 dark:border-slate-800">
+            <div className="relative w-20 h-20 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 overflow-hidden border border-indigo-100 dark:border-indigo-900">
               {formData.profileImage ? (
                 <img
                   src={formData.profileImage}
@@ -229,26 +229,26 @@ export default function ProfilePage() {
               )}
               {uploadingImage && (
                 <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
-                  <Loader2 className="w-5 h-5 text-indigo-600 animate-spin" />
+                  <Loader2 className="w-5 h-5 text-indigo-600 dark:text-indigo-400 animate-spin" />
                 </div>
               )}
             </div>
 
             <div className="flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-bold text-slate-900">Profile Settings</h1>
+                <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Profile Settings</h1>
                 {user?.isIdentityVerified && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70">
                     <BadgeCheck className="w-3.5 h-3.5 text-sky-500" />
                     Identity Verified
                   </span>
                 )}
               </div>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-500 dark:text-slate-400">
                 {user?.email} • <span className="capitalize font-medium">{role}</span>
               </p>
 
-              <label className="mt-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer transition">
+              <label className="mt-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer transition">
                 <Camera className="w-4 h-4" />
                 <span>{uploadingImage ? 'Uploading...' : 'Upload Profile Picture'}</span>
                 <input
@@ -262,14 +262,14 @@ export default function ProfilePage() {
           </div>
 
           {success && (
-            <div className="mt-5 p-3.5 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm flex items-center gap-2">
+            <div className="mt-5 p-3.5 rounded-xl bg-green-50 dark:bg-emerald-950/50 border border-green-200 dark:border-emerald-800/70 text-green-800 dark:text-emerald-300 text-sm flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{success}</span>
             </div>
           )}
 
           {error && (
-            <div className="mt-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+            <div className="mt-5 p-3.5 rounded-xl bg-red-50 dark:bg-rose-950/50 border border-red-200 dark:border-rose-800/70 text-red-700 dark:text-rose-300 text-sm">
               {error}
             </div>
           )}
@@ -303,9 +303,9 @@ export default function ProfilePage() {
             </div>
 
             {/* GeoJSON Location Capture */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                   GeoJSON Map Coordinates
                 </span>
                 <button
@@ -320,25 +320,25 @@ export default function ProfilePage() {
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="text-slate-500 block mb-1">Latitude</label>
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1">Latitude</label>
                   <input
                     type="number"
                     step="any"
                     name="lat"
                     value={formData.lat}
                     onChange={handleChange}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900"
                   />
                 </div>
                 <div>
-                  <label className="text-slate-500 block mb-1">Longitude</label>
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1">Longitude</label>
                   <input
                     type="number"
                     step="any"
                     name="lng"
                     value={formData.lng}
                     onChange={handleChange}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900"
                   />
                 </div>
               </div>
@@ -347,7 +347,7 @@ export default function ProfilePage() {
             <div>
               <label
                 htmlFor="bio"
-                className="block text-sm font-medium text-slate-700 mb-1.5"
+                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
               >
                 About / Bio
               </label>
@@ -358,20 +358,20 @@ export default function ProfilePage() {
                 value={formData.bio}
                 onChange={handleChange}
                 placeholder="Short introduction..."
-                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
               />
             </div>
 
             {/* Provider Govt ID Verification (Blue Tick) + Skills */}
             {role === 'provider' && (
-              <div className="pt-4 mt-4 border-t border-slate-100 space-y-5">
-                <div className="p-4 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-5">
+                <div className="p-4 rounded-xl bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                      <ShieldCheck className="w-4 h-4 text-sky-600" />
+                    <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+                      <ShieldCheck className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                       Identity Verification (Blue Tick)
                     </div>
-                    <p className="text-xs text-slate-600 mt-0.5">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                       Status:{' '}
                       <span className="font-semibold capitalize">
                         {user?.identityStatus === 'verified'
@@ -397,13 +397,13 @@ export default function ProfilePage() {
                 </div>
 
                 <div className="space-y-4">
-                  <h2 className="text-base font-bold text-slate-900">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                     Provider Service Details
                   </h2>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                         Primary Category
                       </label>
                       <select
@@ -414,7 +414,7 @@ export default function ProfilePage() {
                             category: e.target.value,
                           }))
                         }
-                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
                       >
                         {PROVIDER_CATEGORY_OPTIONS.map((cat) => (
                           <option key={cat} value={cat}>
@@ -425,7 +425,7 @@ export default function ProfilePage() {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                         Price per Hour (₹)
                       </label>
                       <input
@@ -439,13 +439,13 @@ export default function ProfilePage() {
                           }))
                         }
                         placeholder="499"
-                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                       Skills Description
                     </label>
                     <textarea
@@ -458,7 +458,7 @@ export default function ProfilePage() {
                         }))
                       }
                       placeholder="Describe your certifications, tools, and services offered..."
-                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                      className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
                     />
                   </div>
                 </div>

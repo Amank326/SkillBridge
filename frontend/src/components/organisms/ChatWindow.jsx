@@ -164,7 +164,7 @@ export default function ChatWindow({ isOpen, onClose, booking, onMessagesRead })
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3 sm:p-4">
-      <div className="bg-white rounded-2xl max-w-lg w-full h-[85vh] max-h-[640px] shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full h-[85vh] max-h-[640px] shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
         {/* WhatsApp-style Header */}
         <div className="bg-indigo-600 text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -207,8 +207,8 @@ export default function ChatWindow({ isOpen, onClose, booking, onMessagesRead })
         </div>
 
         {/* Platform Safety Notice */}
-        <div className="px-4 py-2 bg-indigo-50 border-b border-indigo-100 text-[11px] text-indigo-700 flex items-center gap-1.5 shrink-0">
-          <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+        <div className="px-4 py-2 bg-indigo-50 dark:bg-indigo-950/60 border-b border-indigo-100 dark:border-indigo-900 text-[11px] text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5 shrink-0">
+          <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
           <span>
             {isAdmin
               ? 'Admin Dispute Audit View (Read-only job communication log).'
@@ -217,19 +217,19 @@ export default function ChatWindow({ isOpen, onClose, booking, onMessagesRead })
         </div>
 
         {/* Message Thread */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-100/80">
+        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-100/80 dark:bg-slate-800/80">
           {loading ? (
-            <div className="h-full flex flex-col items-center justify-center gap-2 text-slate-500 text-sm">
-              <Loader2 className="w-6 h-6 text-indigo-600 animate-spin" />
+            <div className="h-full flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400 text-sm">
+              <Loader2 className="w-6 h-6 text-indigo-600 dark:text-indigo-400 animate-spin" />
               Loading messages...
             </div>
           ) : messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2">
-              <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 text-indigo-600 flex items-center justify-center shadow-sm">
+              <div className="w-12 h-12 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shadow-sm">
                 <MessageSquare className="w-6 h-6" />
               </div>
-              <p className="text-sm font-semibold text-slate-800">No messages yet</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No messages yet</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isReadOnly
                   ? 'No chat messages were exchanged for this booking.'
                   : 'Send a message to coordinate arrival time or job details.'}
@@ -254,13 +254,13 @@ export default function ChatWindow({ isOpen, onClose, booking, onMessagesRead })
                     className={`max-w-[82%] px-3.5 py-2.5 shadow-sm text-sm ${
                       isMine
                         ? 'bg-indigo-600 text-white rounded-2xl rounded-br-sm'
-                        : 'bg-white text-slate-900 border border-slate-200 rounded-2xl rounded-bl-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-2xl rounded-bl-sm'
                     }`}
                   >
                     {(!isMine || isAdmin) && (
                       <p
                         className={`text-[10px] font-bold uppercase tracking-wider mb-0.5 ${
-                          isMine ? 'text-indigo-200' : 'text-indigo-600'
+                          isMine ? 'text-indigo-200' : 'text-indigo-600 dark:text-indigo-400'
                         }`}
                       >
                         {senderLabel}
@@ -271,7 +271,7 @@ export default function ChatWindow({ isOpen, onClose, booking, onMessagesRead })
                     </p>
                     <div
                       className={`flex items-center justify-end gap-1 mt-1 text-[10px] ${
-                        isMine ? 'text-indigo-200' : 'text-slate-400'
+                        isMine ? 'text-indigo-200' : 'text-slate-400 dark:text-slate-500'
                       }`}
                     >
                       <span>{formatMessageTime(msg.timestamp || msg.createdAt)}</span>
@@ -293,7 +293,7 @@ export default function ChatWindow({ isOpen, onClose, booking, onMessagesRead })
 
         {/* Footer: Active Send Form or Read-Only Banner */}
         {isReadOnly ? (
-          <div className="px-4 py-3.5 bg-amber-50 border-t border-amber-200 text-amber-800 text-xs font-medium flex items-center gap-2 shrink-0">
+          <div className="px-4 py-3.5 bg-amber-50 dark:bg-amber-950/50 border-t border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 text-xs font-medium flex items-center gap-2 shrink-0">
             <Lock className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
               {isAdmin
@@ -304,7 +304,7 @@ export default function ChatWindow({ isOpen, onClose, booking, onMessagesRead })
         ) : (
           <form
             onSubmit={handleSendMessage}
-            className="p-3 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0"
+            className="p-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2 shrink-0"
           >
             <input
               type="text"
@@ -312,7 +312,7 @@ export default function ChatWindow({ isOpen, onClose, booking, onMessagesRead })
               onChange={(e) => setDraft(e.target.value)}
               placeholder={`Message ${counterpartyName}...`}
               maxLength={1500}
-              className="flex-1 px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+              className="flex-1 px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm bg-slate-50 dark:bg-slate-950 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
             />
             <button
               type="submit"

@@ -92,17 +92,17 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] overflow-y-auto">
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden max-h-[92vh] overflow-y-auto">
+        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Book {provider.name}</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Book {provider.name}</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {activeCategory}
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
             aria-label="Close modal"
           >
             <X className="w-5 h-5" />
@@ -111,44 +111,44 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
 
         <form onSubmit={handleSubmit} noValidate className="p-6 space-y-4">
           {error && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-rose-950/50 border border-red-200 dark:border-rose-800/70 text-red-700 dark:text-rose-300 text-sm">
               {error}
             </div>
           )}
 
           {/* Pricing + Escrow Summary */}
-          <div className="bg-indigo-50/70 border border-indigo-100 rounded-xl p-4 space-y-2">
+          <div className="bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 rounded-xl p-4 space-y-2">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs font-semibold uppercase text-indigo-600">
+                <p className="text-xs font-semibold uppercase text-indigo-600 dark:text-indigo-400">
                   {activeCategory}
                 </p>
-                <p className="text-sm font-bold text-slate-900">{provider.name}</p>
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{provider.name}</p>
               </div>
               <div className="text-right">
-                <span className="text-xl font-bold text-indigo-700">
+                <span className="text-xl font-bold text-indigo-700 dark:text-indigo-300">
                   ₹{surgeInfo.finalPrice}
                 </span>
-                <span className="block text-[11px] text-slate-500">
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                   {surgeInfo.isSurge ? `Base ₹${surgeInfo.basePrice} + 20%` : 'per visit'}
                 </span>
               </div>
             </div>
 
             {surgeInfo.isSurge && (
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 bg-amber-100/80 px-2.5 py-1 rounded-lg">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950/70 px-2.5 py-1 rounded-lg">
                 <Zap className="w-3.5 h-3.5" />
                 {surgeInfo.surgeLabel}
               </div>
             )}
 
             {paymentMethod === 'Online' ? (
-              <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium">
+              <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 Protected by Escrow — funds released only when you click &ldquo;Job Satisfied&rdquo;.
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 text-[11px] text-orange-800 font-medium">
+              <div className="flex items-center gap-1.5 text-[11px] text-orange-800 dark:text-orange-300 font-medium">
                 <Banknote className="w-3.5 h-3.5 shrink-0" />
                 You will pay the professional directly after service completion.
               </div>
@@ -157,15 +157,15 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
 
           {/* Select Payment Method: Online vs Pay by Cash */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
               Select Payment Method:
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label
                 className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition text-sm font-semibold ${
                   paymentMethod === 'Online'
-                    ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                 }`}
               >
                 <input
@@ -183,8 +183,8 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
               <label
                 className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition text-sm font-semibold ${
                   paymentMethod === 'Cash'
-                    ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                 }`}
               >
                 <input
@@ -200,7 +200,7 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
               </label>
             </div>
             {paymentMethod === 'Cash' && (
-              <p className="mt-2 text-xs text-orange-700 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
+              <p className="mt-2 text-xs text-orange-700 dark:text-orange-300 bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800/70 rounded-lg px-3 py-2">
                 You will pay the professional directly after service completion.
               </p>
             )}
@@ -208,9 +208,9 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                 <span className="inline-flex items-center gap-1.5">
-                  <Calendar className="w-4 h-4 text-slate-400" />
+                  <Calendar className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                   Date
                 </span>
               </label>
@@ -220,21 +220,21 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                className="w-full px-3 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                 <span className="inline-flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-slate-400" />
+                  <Clock className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                   Available Slots ({formatHourLabel(startHour)} - {formatHourLabel(endHour)})
                 </span>
               </label>
               <select
                 value={timeSlot}
                 onChange={(e) => setTimeSlot(e.target.value)}
-                className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                className="w-full px-3 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
               >
                 {effectiveSlots.map((slot) => (
                   <option key={slot} value={slot}>
@@ -246,9 +246,9 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
               <span className="inline-flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-slate-400" />
+                <MapPin className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                 Service Address
               </span>
             </label>
@@ -258,14 +258,14 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               placeholder="House/Flat no, Street, Locality"
-              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+              className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
               <span className="inline-flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-slate-400" />
+                <FileText className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                 Problem Description
               </span>
             </label>
@@ -275,7 +275,7 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
               value={problemDescription}
               onChange={(e) => setProblemDescription(e.target.value)}
               placeholder="Describe the issue clearly (e.g., MCB tripping when AC starts)..."
-              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+              className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
             />
           </div>
 

@@ -7,7 +7,36 @@
     scroll-behavior: smooth;
   }
 
-  body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+  html.dark {
+    color-scheme: dark;
   }
+
+  body {
+    @apply bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200;
+  }
+}
+
+/* Dark theme adjustments for Leaflet map tiles, controls & popups */
+html.dark .leaflet-container {
+  background: #0f172a;
+}
+
+html.dark .leaflet-tile-pane {
+  filter: brightness(0.68) invert(1) contrast(2.4) hue-rotate(200deg) saturate(0.35) brightness(0.75);
+}
+
+html.dark .leaflet-popup-content-wrapper,
+html.dark .leaflet-popup-tip {
+  background-color: #0f172a;
+  color: #f1f5f9;
+  border: 1px solid #334155;
+}
+
+html.dark .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.85) !important;
+  color: #94a3b8 !important;
+}
+
+html.dark .leaflet-control-attribution a {
+  color: #818cf8 !important;
 }

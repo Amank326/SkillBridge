@@ -87,24 +87,25 @@ export default function ProviderMap({
           ? `★ ${prov.averageRating.toFixed(1)} (${prov.totalReviews})`
           : 'No reviews yet';
 
+      const isDarkMode = document.documentElement.classList.contains('dark');
       const popupEl = document.createElement('div');
       popupEl.style.minWidth = '195px';
       popupEl.innerHTML = `
-        <div style="font-weight:700;font-size:14px;color:#0f172a;margin-bottom:2px;">
+        <div style="font-weight:700;font-size:14px;color:${isDarkMode ? '#f1f5f9' : '#0f172a'};margin-bottom:2px;">
           ${prov.name} ${prov.isIdentityVerified ? '<span style="color:#0284c7;">✓</span>' : ''}
         </div>
-        <div style="font-size:12px;color:#4f46e5;font-weight:600;">
+        <div style="font-size:12px;color:${isDarkMode ? '#818cf8' : '#4f46e5'};font-weight:600;">
           ${prov.category} • ₹${prov.price}/hr
         </div>
-        <div style="font-size:11px;color:#334155;margin-top:3px;">
-          <span style="color:#d97706;font-weight:700;">${ratingLabel}</span>
+        <div style="font-size:11px;color:${isDarkMode ? '#cbd5e1' : '#334155'};margin-top:3px;">
+          <span style="color:${isDarkMode ? '#fbbf24' : '#d97706'};font-weight:700;">${ratingLabel}</span>
           ${
             prov.distanceKm !== null && prov.distanceKm !== undefined
               ? ` • ${prov.distanceKm} km away`
               : ''
           }
         </div>
-        <div style="font-size:11px;color:#64748b;margin-top:2px;">
+        <div style="font-size:11px;color:${isDarkMode ? '#94a3b8' : '#64748b'};margin-top:2px;">
           ${prov.addressText || ''}
         </div>
       `;
@@ -116,7 +117,7 @@ export default function ProviderMap({
       profileLink.href = `/providers/${prov._id}`;
       profileLink.textContent = 'Profile';
       profileLink.style.cssText =
-        'flex:1;text-align:center;padding:6px 8px;border-radius:8px;border:1px solid #cbd5e1;background:#ffffff;color:#334155;font-size:12px;font-weight:600;text-decoration:none;';
+        `flex:1;text-align:center;padding:6px 8px;border-radius:8px;border:1px solid ${isDarkMode ? '#334155' : '#cbd5e1'};background:${isDarkMode ? '#1e293b' : '#ffffff'};color:${isDarkMode ? '#e2e8f0' : '#334155'};font-size:12px;font-weight:600;text-decoration:none;`;
 
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -145,7 +146,7 @@ export default function ProviderMap({
   return (
     <div
       ref={containerRef}
-      className="w-full h-72 sm:h-80 rounded-2xl border border-slate-200 overflow-hidden z-10"
+      className="w-full h-72 sm:h-80 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-10"
     />
   );
 }

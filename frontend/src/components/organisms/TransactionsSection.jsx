@@ -101,28 +101,28 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
             value: `₹${summary.totalEarnings}`,
             sub: 'Settled Online + Cash',
             icon: Wallet,
-            color: 'bg-indigo-50 text-indigo-600',
+            color: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
           },
           {
             label: 'Online Collected',
             value: `₹${summary.onlineCollected}`,
             sub: 'Escrow Released',
             icon: CreditCard,
-            color: 'bg-blue-50 text-blue-600',
+            color: 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400',
           },
           {
             label: 'Cash Collected',
             value: `₹${summary.cashCollected}`,
             sub: 'Marked Cash Received',
             icon: Banknote,
-            color: 'bg-emerald-50 text-emerald-600',
+            color: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600',
           },
           {
             label: 'Pending Clearance',
             value: `₹${summary.pendingClearance}`,
             sub: 'In Escrow or Cash Pending',
             icon: Clock,
-            color: 'bg-amber-50 text-amber-600',
+            color: 'bg-amber-50 dark:bg-amber-950/50 text-amber-600',
           },
         ]
       : role === 'admin'
@@ -132,28 +132,28 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
             value: `₹${summary.totalPlatformVolume}`,
             sub: `${summary.totalTransactions} completed/paid jobs`,
             icon: TrendingUp,
-            color: 'bg-indigo-50 text-indigo-600',
+            color: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
           },
           {
             label: 'Online Transactions',
             value: `₹${summary.onlineVolume}`,
             sub: `${summary.onlineTransactionsCount} online bookings`,
             icon: CreditCard,
-            color: 'bg-blue-50 text-blue-600',
+            color: 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400',
           },
           {
             label: 'Cash Transactions',
             value: `₹${summary.cashVolume}`,
             sub: `${summary.cashTransactionsCount} cash bookings`,
             icon: Banknote,
-            color: 'bg-emerald-50 text-emerald-600',
+            color: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600',
           },
           {
             label: 'Settled Volume',
             value: `₹${summary.settledVolume}`,
             sub: `₹${summary.pendingVolume} awaiting confirmation`,
             icon: CheckCircle2,
-            color: 'bg-green-50 text-green-600',
+            color: 'bg-green-50 dark:bg-emerald-950/50 text-green-600',
           },
         ]
       : [
@@ -162,28 +162,28 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
             value: `₹${summary.totalSpent}`,
             sub: `${summary.totalTransactions} completed jobs`,
             icon: Wallet,
-            color: 'bg-indigo-50 text-indigo-600',
+            color: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
           },
           {
             label: 'Online Paid',
             value: `₹${summary.onlineVolume}`,
             sub: `${summary.onlineTransactionsCount} online orders`,
             icon: CreditCard,
-            color: 'bg-blue-50 text-blue-600',
+            color: 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400',
           },
           {
             label: 'Cash Paid / Due',
             value: `₹${summary.cashVolume}`,
             sub: `${summary.cashTransactionsCount} cash orders`,
             icon: Banknote,
-            color: 'bg-emerald-50 text-emerald-600',
+            color: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600',
           },
           {
             label: 'Settled Payments',
             value: `₹${summary.settledVolume}`,
             sub: 'Confirmed & Paid',
             icon: IndianRupee,
-            color: 'bg-green-50 text-green-600',
+            color: 'bg-green-50 dark:bg-emerald-950/50 text-green-600',
           },
         ];
 
@@ -196,7 +196,7 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
           return (
             <div
               key={card.label}
-              className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex items-center gap-3.5"
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex items-center gap-3.5"
             >
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${card.color}`}
@@ -204,11 +204,11 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
                 <Icon className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase text-slate-500 leading-tight">
+                <p className="text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 leading-tight">
                   {card.label}
                 </p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">{card.value}</p>
-                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{card.sub}</p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">{card.value}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">{card.sub}</p>
               </div>
             </div>
           );
@@ -216,18 +216,18 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
       </section>
 
       {/* Transactions Table / Mobile Cards */}
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Wallet className="w-5 h-5 text-indigo-600" />
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
               {role === 'admin'
                 ? 'Platform Financial Overview'
                 : role === 'provider'
                 ? 'Earnings & Transaction History'
                 : 'Transaction History & Invoices'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Download itemized PDF invoices for Completed and Paid jobs.
             </p>
           </div>
@@ -241,7 +241,7 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
                   methodFilter === method
                     ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {method}
@@ -252,7 +252,7 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
               type="button"
               onClick={fetchTransactions}
               disabled={loading}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition"
               title="Refresh transactions"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -262,32 +262,32 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
         </div>
 
         {error && (
-          <div className="p-4 m-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+          <div className="p-4 m-4 rounded-xl bg-red-50 dark:bg-rose-950/50 border border-red-200 dark:border-rose-800/70 text-red-700 dark:text-rose-300 text-sm">
             {error}
           </div>
         )}
 
         {loading ? (
-          <div className="p-10 flex flex-col items-center justify-center gap-2 text-sm text-slate-500">
-            <Loader2 className="w-6 h-6 text-indigo-600 animate-spin" />
+          <div className="p-10 flex flex-col items-center justify-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+            <Loader2 className="w-6 h-6 text-indigo-600 dark:text-indigo-400 animate-spin" />
             Loading transaction logs...
           </div>
         ) : filteredTransactions.length === 0 ? (
           <div className="p-12 text-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
               <Wallet className="w-6 h-6" />
             </div>
-            <p className="text-sm font-semibold text-slate-800">
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
               No completed or paid transactions found
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Completed jobs and confirmed payments will appear here with downloadable PDF invoices.
             </p>
           </div>
         ) : (
           <>
             {/* Mobile Card Stack */}
-            <div className="md:hidden divide-y divide-slate-100">
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
               {filteredTransactions.map((tx) => {
                 const downloadable = isInvoiceDownloadable(tx);
                 const payStatusLabel = getPaymentStatusLabel(tx);
@@ -295,13 +295,13 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
                   <div key={tx._id} className="p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className="text-[11px] font-mono text-slate-400">
+                        <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
                           #{tx._id.slice(-6).toUpperCase()}
                         </span>
-                        <h3 className="text-sm font-bold text-slate-900">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                           {tx.serviceCategory} • ₹{tx.totalPrice}
                         </h3>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           {role === 'customer'
                             ? `Provider: ${tx.provider?.name || 'Provider'}`
                             : role === 'provider'
@@ -320,9 +320,9 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs text-slate-500">
+                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                       <span>Completed: {formatCompletedDate(tx)}</span>
-                      <span className="font-semibold text-slate-700">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
                         {tx.paymentMethod || 'Online'}
                       </span>
                     </div>
@@ -331,7 +331,7 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
                       type="button"
                       disabled={!downloadable}
                       onClick={() => handleDownloadInvoice(tx)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <FileText className="w-3.5 h-3.5" />
                       Download Invoice
@@ -344,7 +344,7 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
             {/* Desktop Responsive Table */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                <thead className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-500 dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-3.5">Booking ID</th>
                     <th className="px-4 py-3.5">Completed Date</th>
@@ -362,23 +362,23 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
                     <th className="px-4 py-3.5 text-right">Invoice</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredTransactions.map((tx) => {
                     const downloadable = isInvoiceDownloadable(tx);
                     const payStatusLabel = getPaymentStatusLabel(tx);
                     const method = tx.paymentMethod || 'Online';
                     return (
-                      <tr key={tx._id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-4 font-mono text-xs text-slate-500 whitespace-nowrap">
+                      <tr key={tx._id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/60">
+                        <td className="px-4 py-4 font-mono text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                           #{tx._id.slice(-8).toUpperCase()}
                         </td>
-                        <td className="px-4 py-4 text-xs text-slate-600 whitespace-nowrap">
+                        <td className="px-4 py-4 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
                           {formatCompletedDate(tx)}
                         </td>
-                        <td className="px-4 py-4 font-semibold text-slate-900 whitespace-nowrap">
+                        <td className="px-4 py-4 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           {tx.serviceCategory}
                         </td>
-                        <td className="px-4 py-4 text-slate-700 text-xs">
+                        <td className="px-4 py-4 text-slate-700 dark:text-slate-300 text-xs">
                           {role === 'customer'
                             ? tx.provider?.name || 'Provider'
                             : role === 'provider'
@@ -388,11 +388,11 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
                               }`}
                         </td>
                         <td className="px-4 py-4 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
                             {method === 'Cash' ? (
                               <Banknote className="w-3.5 h-3.5 text-emerald-600" />
                             ) : (
-                              <CreditCard className="w-3.5 h-3.5 text-blue-600" />
+                              <CreditCard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                             )}
                             {method}
                           </span>
@@ -406,7 +406,7 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
                             {payStatusLabel}
                           </span>
                         </td>
-                        <td className="px-4 py-4 text-right font-bold text-slate-900 whitespace-nowrap">
+                        <td className="px-4 py-4 text-right font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           ₹{tx.totalPrice}
                         </td>
                         <td className="px-4 py-4 text-right whitespace-nowrap">
@@ -414,7 +414,7 @@ export default function TransactionsSection({ role = 'customer', refreshTrigger 
                             type="button"
                             disabled={!downloadable}
                             onClick={() => handleDownloadInvoice(tx)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <FileText className="w-3.5 h-3.5" />
                             Download Invoice

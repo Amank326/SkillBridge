@@ -444,16 +444,16 @@ export default function ProviderDashboard() {
         {serverDown && <ServerDownFallback onRetry={loadProviderDashboard} />}
 
         {/* Availability Toggle, Emergency Service Toggle & Time-Slot Scheduler */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
-              <p className="text-sm font-bold text-slate-900">
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Live Search Visibility:{' '}
-                <span className={isAvailable ? 'text-emerald-600' : 'text-slate-500'}>
+                <span className={isAvailable ? 'text-emerald-600' : 'text-slate-500 dark:text-slate-400'}>
                   {isAvailable ? 'Online & Accepting Bookings' : 'Offline (Hidden from Search)'}
                 </span>
               </p>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {user?.isVerified
                   ? `Active Window: Available between ${formatHourLabel(
                       user?.availabilityStartHour ?? scheduleStartHour
@@ -473,7 +473,7 @@ export default function ProviderDashboard() {
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition shadow-sm border ${
                   user?.isEmergencyAvailable
                     ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600'
-                    : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                    : 'bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70'
                 }`}
               >
                 <Zap className="w-4 h-4" />
@@ -490,7 +490,7 @@ export default function ProviderDashboard() {
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition shadow-sm ${
                   isAvailable
                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+                    : 'bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-300'
                 }`}
               >
                 <Power className="w-4 h-4" />
@@ -500,22 +500,22 @@ export default function ProviderDashboard() {
           </div>
 
           {/* Availability Calendar / Time-Slot Scheduler */}
-          <div className="pt-4 border-t border-slate-100 space-y-3">
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <CalendarClock className="w-4 h-4 text-indigo-600" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                <CalendarClock className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                   Availability Time-Slot Scheduler
                 </h3>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-slate-500 font-medium">Available between</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Available between</span>
                 <select
                   value={scheduleStartHour}
                   onChange={(e) => handleWindowChange(e.target.value, scheduleEndHour)}
                   aria-label="Available Start Hour"
-                  className="px-2.5 py-1.5 border border-slate-200 rounded-xl bg-slate-50 font-semibold text-slate-700"
+                  className="px-2.5 py-1.5 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950 font-semibold text-slate-700 dark:text-slate-300"
                 >
                   <option value={9}>9 AM</option>
                   <option value={11}>11 AM</option>
@@ -523,12 +523,12 @@ export default function ProviderDashboard() {
                   <option value={16}>4 PM</option>
                   <option value={18}>6 PM</option>
                 </select>
-                <span className="text-slate-400">-</span>
+                <span className="text-slate-400 dark:text-slate-500">-</span>
                 <select
                   value={scheduleEndHour}
                   onChange={(e) => handleWindowChange(scheduleStartHour, e.target.value)}
                   aria-label="Available End Hour"
-                  className="px-2.5 py-1.5 border border-slate-200 rounded-xl bg-slate-50 font-semibold text-slate-700"
+                  className="px-2.5 py-1.5 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950 font-semibold text-slate-700 dark:text-slate-300"
                 >
                   <option value={13}>1 PM</option>
                   <option value={16}>4 PM</option>
@@ -557,8 +557,8 @@ export default function ProviderDashboard() {
                     onClick={() => toggleSlotSelection(slot.label)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
                       active
-                        ? 'bg-indigo-50 text-indigo-700 border-indigo-300'
-                        : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-300'
+                        : 'bg-slate-50 dark:bg-slate-950 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     {slot.label}
@@ -591,14 +591,14 @@ export default function ProviderDashboard() {
             </button>
           </div>
         ) : (
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2">
+          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-xs font-semibold flex items-center gap-2">
             <Crown className="w-4 h-4 text-amber-600" />
             SkillBridge Pro Active — Priority Search Ranking & Unlimited Services Enabled
           </div>
         )}
 
         {error && !serverDown && (
-          <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+          <div className="p-4 rounded-xl bg-red-50 dark:bg-rose-950/50 border border-red-200 dark:border-rose-800/70 text-red-700 dark:text-rose-300 text-sm">
             {error}
           </div>
         )}
@@ -606,57 +606,57 @@ export default function ProviderDashboard() {
         {/* Stats Cards Row */}
         {!showTransactions && (
           <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <Briefcase className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase text-slate-500">
+              <p className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                 Active Requests
               </p>
-              <p className="text-2xl font-bold text-slate-900 mt-0.5">
+              <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {activeRequestsCount}
               </p>
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-green-50 text-green-600 flex items-center justify-center">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-green-50 dark:bg-emerald-950/50 text-green-600 flex items-center justify-center">
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase text-slate-500">
+              <p className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                 Completed Jobs
               </p>
-              <p className="text-2xl font-bold text-slate-900 mt-0.5">
+              <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {completedJobs.length}
               </p>
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
               <IndianRupee className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase text-slate-500">
+              <p className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                 Total Earnings
               </p>
-              <p className="text-2xl font-bold text-slate-900 mt-0.5">
+              <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 ₹{releasedEarnings}
               </p>
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 flex items-center justify-center">
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase text-slate-500">
+              <p className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                 Held in Escrow
               </p>
-              <p className="text-2xl font-bold text-slate-900 mt-0.5">
+              <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 ₹{escrowHeldTotal}
               </p>
             </div>
@@ -673,20 +673,20 @@ export default function ProviderDashboard() {
           {showRequests && (
             <div className={`${showProfile ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-6`}>
               {/* Incoming Pending Requests */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-bold text-slate-900">
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                     Incoming Requests ({pendingRequests.length})
                   </h2>
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-yellow-100 text-yellow-800 border border-yellow-200">
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-yellow-100 dark:bg-amber-950/70 text-yellow-800 dark:text-amber-300 border border-yellow-200 dark:border-amber-800/70">
                     Pending
                   </span>
                 </div>
 
                 {loadingBookings ? (
-                  <p className="text-sm text-slate-500">Loading requests...</p>
+                  <p className="text-sm text-slate-500 dark:text-slate-400">Loading requests...</p>
                 ) : pendingRequests.length === 0 ? (
-                  <p className="text-sm text-slate-500 py-4">
+                  <p className="text-sm text-slate-500 dark:text-slate-400 py-4">
                     No pending booking requests right now.
                   </p>
                 ) : (
@@ -694,7 +694,7 @@ export default function ProviderDashboard() {
                     {pendingRequests.map((req) => (
                       <div
                         key={req._id}
-                        className="p-5 rounded-xl border border-yellow-200 bg-yellow-50/40 space-y-3"
+                        className="p-5 rounded-xl border border-yellow-200 dark:border-amber-800/70 bg-yellow-50/40 dark:bg-amber-950/30 space-y-3"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div>
@@ -714,34 +714,34 @@ export default function ProviderDashboard() {
                                 {req.paymentMethod || 'Online'} •{' '}
                                 {(req.paymentStatus || 'Held_in_Escrow').replace(/_/g, ' ')}
                               </span>
-                              <span className="text-xs font-semibold text-indigo-600">
+                              <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
                                 {req.serviceCategory}
                               </span>
                             </div>
-                            <h3 className="font-bold text-slate-900 mt-2 flex items-center gap-1.5">
-                              <UserCheck className="w-4 h-4 text-slate-400" />
+                            <h3 className="font-bold text-slate-900 dark:text-slate-100 mt-2 flex items-center gap-1.5">
+                              <UserCheck className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                               {req.customer?.name || 'Customer'}
                             </h3>
                           </div>
-                          <p className="text-lg font-bold text-slate-900">
+                          <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
                             ₹{req.totalPrice}
                           </p>
                         </div>
 
-                        <div className="flex flex-wrap gap-4 text-xs text-slate-600">
+                        <div className="flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-300">
                           <span className="inline-flex items-center gap-1">
-                            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                            <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
                             {req.bookingDateKey || new Date(req.date).toLocaleDateString()} •{' '}
                             {req.timeSlot}
                           </span>
                           <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                            <MapPin className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
                             {req.address}
                           </span>
                         </div>
 
                         {req.problemDescription && (
-                          <p className="text-xs text-slate-700 bg-white rounded-lg p-2.5 border border-yellow-200/70">
+                          <p className="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 rounded-lg p-2.5 border border-yellow-200/70 dark:border-amber-800/60">
                             <strong>Problem:</strong> {req.problemDescription}
                           </p>
                         )}
@@ -774,13 +774,13 @@ export default function ProviderDashboard() {
               </div>
 
               {/* Active & Service History Jobs */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-                <h2 className="text-lg font-bold text-slate-900 mb-4">
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-4">
                   Active Jobs & Service History
                 </h2>
 
                 {bookings.filter((b) => b.status !== 'Pending').length === 0 ? (
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
                     Accepted, in-progress, completed, or rejected jobs will appear here.
                   </p>
                 ) : (
@@ -790,7 +790,7 @@ export default function ProviderDashboard() {
                       .map((job) => (
                         <div
                           key={job._id}
-                          className="p-4 rounded-xl border border-slate-200 space-y-3"
+                          className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3"
                         >
                           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                             <div>
@@ -810,19 +810,19 @@ export default function ProviderDashboard() {
                                   {job.paymentMethod || 'Online'} •{' '}
                                   {(job.paymentStatus || 'Held_in_Escrow').replace(/_/g, ' ')}
                                 </span>
-                                <span className="text-xs font-medium text-slate-500">
+                                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                                   {job.serviceCategory}
                                 </span>
                               </div>
-                              <p className="font-semibold text-slate-900 mt-1.5">
+                              <p className="font-semibold text-slate-900 dark:text-slate-100 mt-1.5">
                                 {job.customer?.name} • ₹{job.totalPrice}
                               </p>
-                              <p className="text-xs text-slate-500 mt-0.5">
+                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                                 {job.bookingDateKey || new Date(job.date).toLocaleDateString()} •{' '}
                                 {job.timeSlot} — {job.address}
                               </p>
                               {job.problemDescription && (
-                                <p className="text-xs text-slate-600 mt-1">
+                                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
                                   Problem: {job.problemDescription}
                                 </p>
                               )}
@@ -836,7 +836,7 @@ export default function ProviderDashboard() {
                                     href={getGoogleMapsUrl(job)}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition"
                                   >
                                     <Navigation className="w-3.5 h-3.5" />
                                     {t('getDirections')}
@@ -844,7 +844,7 @@ export default function ProviderDashboard() {
 
                                   <div className="flex items-center gap-2">
                                     <div className="relative">
-                                      <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                                      <KeyRound className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-2.5" />
                                       <input
                                         type="text"
                                         maxLength={4}
@@ -856,7 +856,7 @@ export default function ProviderDashboard() {
                                             [job._id]: e.target.value,
                                           }))
                                         }
-                                        className="w-28 pl-8 pr-2 py-1.5 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                        className="w-28 pl-8 pr-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-200"
                                       />
                                     </div>
                                     <button
@@ -907,7 +907,7 @@ export default function ProviderDashboard() {
                                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${
                                     ['Accepted', 'In Progress'].includes(job.status)
                                       ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600 shadow-sm'
-                                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                                      : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
                                   }`}
                                 >
                                   <MessageSquare className="w-4 h-4" />
@@ -935,7 +935,7 @@ export default function ProviderDashboard() {
                                       toast.error(err.message || 'Unable to generate invoice.');
                                     }
                                   }}
-                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition"
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold transition"
                                 >
                                   <FileText className="w-4 h-4" />
                                   Download Invoice
@@ -956,11 +956,11 @@ export default function ProviderDashboard() {
           {/* Service Profile Form + Listed Services */}
           {showProfile && (
             <div className={`${showRequests ? 'lg:col-span-5' : 'lg:col-span-12'} space-y-6`}>
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-                <h2 className="text-lg font-bold text-slate-900 mb-1">
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-1">
                   Add / Update Service
                 </h2>
-                <p className="text-xs text-slate-500 mb-5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
                   {user?.subscriptionTier === 'Pro'
                     ? 'Pro Plan: List unlimited services.'
                     : `Free Plan: ${myServices.length}/3 services used.`}
@@ -968,7 +968,7 @@ export default function ProviderDashboard() {
 
                 <form onSubmit={handleSaveProfile} noValidate className="space-y-4">
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                       Service Category
                     </label>
                     <select
@@ -980,7 +980,7 @@ export default function ProviderDashboard() {
                         }));
                         setServiceErrors((prev) => ({ ...prev, category: '' }));
                       }}
-                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                      className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
                     >
                       {PROVIDER_CATEGORY_OPTIONS.map((cat) => (
                         <option key={cat} value={cat}>
@@ -992,7 +992,7 @@ export default function ProviderDashboard() {
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                         Price per Hour (₹)
                       </label>
                       <input
@@ -1005,15 +1005,15 @@ export default function ProviderDashboard() {
                           setServiceErrors((prev) => ({ ...prev, price: '' }));
                         }}
                         placeholder="499"
-                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
                       />
                       {serviceErrors.price && (
-                        <p className="text-xs text-red-600 mt-1">{serviceErrors.price}</p>
+                        <p className="text-xs text-red-600 dark:text-rose-400 mt-1">{serviceErrors.price}</p>
                       )}
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                         Experience (Yrs)
                       </label>
                       <input
@@ -1030,10 +1030,10 @@ export default function ProviderDashboard() {
                           setServiceErrors((prev) => ({ ...prev, experience: '' }));
                         }}
                         placeholder="5"
-                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
                       />
                       {serviceErrors.experience && (
-                        <p className="text-xs text-red-600 mt-1">
+                        <p className="text-xs text-red-600 dark:text-rose-400 mt-1">
                           {serviceErrors.experience}
                         </p>
                       )}
@@ -1041,7 +1041,7 @@ export default function ProviderDashboard() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                       Service Description (Required)
                     </label>
                     <textarea
@@ -1056,10 +1056,10 @@ export default function ProviderDashboard() {
                         setServiceErrors((prev) => ({ ...prev, description: '' }));
                       }}
                       placeholder="Describe your tools, certifications, and specialties (min 10 chars)..."
-                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                      className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
                     />
                     {serviceErrors.description && (
-                      <p className="text-xs text-red-600 mt-1">
+                      <p className="text-xs text-red-600 dark:text-rose-400 mt-1">
                         {serviceErrors.description}
                       </p>
                     )}
@@ -1075,30 +1075,30 @@ export default function ProviderDashboard() {
                 </form>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
-                <h3 className="font-bold text-slate-900">
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-3">
+                <h3 className="font-bold text-slate-900 dark:text-slate-100">
                   Your Services ({myServices.length})
                 </h3>
                 {myServices.length === 0 ? (
-                  <p className="text-xs text-slate-500">No services listed yet.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">No services listed yet.</p>
                 ) : (
                   <div className="space-y-2.5">
                     {myServices.map((svc) => (
                       <div
                         key={svc._id}
-                        className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 flex items-start justify-between gap-3"
+                        className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-start justify-between gap-3"
                       >
                         <div>
-                          <p className="text-sm font-bold text-slate-900">
+                          <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
                             {svc.category} • ₹{svc.price}/hr
                           </p>
-                          <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">
+                          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2">
                             {svc.description}
                           </p>
                         </div>
                         <button
                           onClick={() => handleDeleteService(svc._id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
+                          className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-600 rounded-lg"
                           title="Delete service"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1123,19 +1123,19 @@ export default function ProviderDashboard() {
       {/* Reject Booking Reason Modal */}
       {rejectTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-6">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 p-6">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-slate-900">Reject Booking Request</h3>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Reject Booking Request</h3>
               <button
                 onClick={() => setRejectTarget(null)}
-                className="p-1 text-slate-400 hover:text-slate-600"
+                className="p-1 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-200"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleRejectSubmit} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Reason for Rejection (Required)
                 </label>
                 <textarea
@@ -1144,14 +1144,14 @@ export default function ProviderDashboard() {
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
                   placeholder="e.g., Currently committed on another site at that time slot..."
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
                 />
               </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setRejectTarget(null)}
-                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 bg-slate-100"
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800"
                 >
                   Back
                 </button>

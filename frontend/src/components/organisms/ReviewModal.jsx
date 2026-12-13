@@ -48,17 +48,17 @@ export default function ReviewModal({ isOpen, onClose, booking, onReviewed }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Rate Service</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Rate Service</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {booking.serviceCategory} by {booking.provider?.name}
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
             aria-label="Close modal"
           >
             <X className="w-5 h-5" />
@@ -67,13 +67,13 @@ export default function ReviewModal({ isOpen, onClose, booking, onReviewed }) {
 
         <form onSubmit={handleSubmit} noValidate className="p-6 space-y-4">
           {error && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-rose-950/50 border border-red-200 dark:border-rose-800/70 text-red-700 dark:text-rose-300 text-sm">
               {error}
             </div>
           )}
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
               Your Rating ({rating}/5)
             </label>
             <div className="flex items-center gap-2">
@@ -99,12 +99,12 @@ export default function ReviewModal({ isOpen, onClose, booking, onReviewed }) {
               ))}
             </div>
             {fieldErrors.rating && (
-              <p className="text-xs text-red-600 mt-1">{fieldErrors.rating}</p>
+              <p className="text-xs text-red-600 dark:text-rose-400 mt-1">{fieldErrors.rating}</p>
             )}
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
               Comment
             </label>
             <textarea
@@ -116,10 +116,10 @@ export default function ReviewModal({ isOpen, onClose, booking, onReviewed }) {
                 setFieldErrors((prev) => ({ ...prev, comment: '' }));
               }}
               placeholder="How was the service quality, punctuality, and pricing?"
-              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+              className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
             />
             {fieldErrors.comment && (
-              <p className="text-xs text-red-600 mt-1">{fieldErrors.comment}</p>
+              <p className="text-xs text-red-600 dark:text-rose-400 mt-1">{fieldErrors.comment}</p>
             )}
           </div>
 

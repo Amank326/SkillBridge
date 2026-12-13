@@ -97,23 +97,23 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50">
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
       <Navbar />
 
       <main className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8">
+        <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-8">
           <div className="text-center mb-6">
-            <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-3">
+            <div className="w-11 h-11 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto mb-3">
               <UserPlus className="w-5 h-5" />
             </div>
-            <h1 className="text-2xl font-bold text-slate-900">Create your account</h1>
-            <p className="text-sm text-slate-500 mt-1">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Create your account</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               Join SkillBridge as a Customer or Service Provider
             </p>
           </div>
 
           {serverError && (
-            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+            <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-rose-950/50 border border-red-200 dark:border-rose-800/70 text-red-700 dark:text-rose-300 text-sm">
               {serverError}
             </div>
           )}
@@ -129,7 +129,7 @@ export default function SignupPage() {
                 placeholder="Aarav Sharma"
               />
               {fieldErrors.name && (
-                <p className="text-xs text-red-600 mt-1">{fieldErrors.name}</p>
+                <p className="text-xs text-red-600 dark:text-rose-400 mt-1">{fieldErrors.name}</p>
               )}
             </div>
 
@@ -144,7 +144,7 @@ export default function SignupPage() {
                 placeholder="you@example.com"
               />
               {fieldErrors.email && (
-                <p className="text-xs text-red-600 mt-1">{fieldErrors.email}</p>
+                <p className="text-xs text-red-600 dark:text-rose-400 mt-1">{fieldErrors.email}</p>
               )}
             </div>
 
@@ -160,14 +160,14 @@ export default function SignupPage() {
                 placeholder="Minimum 6 characters"
               />
               {fieldErrors.password && (
-                <p className="text-xs text-red-600 mt-1">{fieldErrors.password}</p>
+                <p className="text-xs text-red-600 dark:text-rose-400 mt-1">{fieldErrors.password}</p>
               )}
             </div>
 
             <div>
               <label
                 htmlFor="role"
-                className="block text-sm font-medium text-slate-700 mb-1.5"
+                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
               >
                 Account Role
               </label>
@@ -176,7 +176,7 @@ export default function SignupPage() {
                 name="role"
                 value={formData.role}
                 onChange={handleChange}
-                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
               >
                 <option value="customer">Customer (Find & Book Services)</option>
                 <option value="provider">Service Provider (Offer Services)</option>
@@ -190,14 +190,14 @@ export default function SignupPage() {
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className="block text-sm font-medium text-slate-700">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Address & GPS Location
                 </label>
                 <button
                   type="button"
                   onClick={handleDetectLocation}
                   disabled={detecting}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
                 >
                   <Crosshair className="w-3.5 h-3.5" />
                   {detecting ? 'Detecting...' : 'Detect My Location'}
@@ -209,9 +209,9 @@ export default function SignupPage() {
                 value={formData.addressText}
                 onChange={handleChange}
                 placeholder="Connaught Place, New Delhi"
-                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
               />
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-400 dark:text-slate-500">
                 GeoJSON Coordinates: [{formData.lng}, {formData.lat}]
               </p>
             </div>
@@ -221,9 +221,9 @@ export default function SignupPage() {
             </Button>
           </form>
 
-          <p className="text-center text-sm text-slate-600 mt-6">
+          <p className="text-center text-sm text-slate-600 dark:text-slate-300 mt-6">
             Already have an account?{' '}
-            <Link to="/login" className="font-semibold text-indigo-600 hover:underline">
+            <Link to="/login" className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
               Login
             </Link>
           </p>

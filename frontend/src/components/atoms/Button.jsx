@@ -10,9 +10,9 @@ export default function Button({
     primary:
       'bg-indigo-600 text-white hover:bg-indigo-700 focus:ring-indigo-500 shadow-sm',
     secondary:
-      'bg-slate-100 text-slate-700 hover:bg-slate-200 focus:ring-slate-400',
+      'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 focus:ring-slate-400',
     danger:
-      'bg-rose-50 text-rose-600 hover:bg-rose-100 focus:ring-rose-400',
+      'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/50 focus:ring-rose-400',
   };
 
   return (
