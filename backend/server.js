@@ -5,6 +5,7 @@ const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const { Server } = require('socket.io');
 
 const connectDB = require('./config/db');
@@ -199,9 +200,36 @@ app.use(
 );
 app.use(express.json({ limit: '5mb' }));
 
-// Health Check Route
+// Health Check Route (never blocks on DB so deployment health is always inspectable)
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', message: 'SkillBridge Backend API is running' });
+  res.json({
+    status: 'ok',
+    message: 'SkillBridge Backend API is running',
+    mongoConfigured: Boolean(process.env.MONGO_URI),
+    dbState: mongoose.connection.readyState,
+  });
+});
+
+// Lazy DB connection middleware for Vercel serverless invocations
+let serverlessDbPromise = null;
+app.use('/api', async (req, res, next) => {
+  if (mongoose.connection.readyState === 1 || process.env.NODE_ENV === 'test') {
+    return next();
+  }
+  try {
+    if (!serverlessDbPromise) {
+      serverlessDbPromise = connectDB({ exitOnError: false });
+    }
+    await serverlessDbPromise;
+    return next();
+  } catch (error) {
+    serverlessDbPromise = null;
+    return res.status(500).json({
+      message: process.env.MONGO_URI
+        ? `MongoDB connection failed: ${error.message}`
+        : 'MONGO_URI environment variable is missing in Vercel Project Settings.',
+    });
+  }
 });
 
 // API Routes
