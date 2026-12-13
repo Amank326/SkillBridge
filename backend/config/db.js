@@ -5,7 +5,7 @@ const mongoose = require('mongoose');
  * If USE_MEMORY_DB=true (or local MongoDB is unreachable in dev/demo mode),
  * starts an in-memory MongoDB instance via mongodb-memory-server.
  */
-const connectDB = async () => {
+const connectDB = async ({ exitOnError = true } = {}) => {
   if (mongoose.connection.readyState === 1) {
     return { conn: mongoose.connection, usingMemoryDb: false };
   }
@@ -27,7 +27,10 @@ const connectDB = async () => {
     return { conn, usingMemoryDb: false };
   } catch (error) {
     console.error(`MongoDB connection failed: ${error.message}`);
-    process.exit(1);
+    if (exitOnError) {
+      process.exit(1);
+    }
+    throw error;
   }
 };
 

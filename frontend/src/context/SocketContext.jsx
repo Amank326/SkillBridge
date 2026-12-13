@@ -72,6 +72,7 @@ export const SocketProvider = ({ children }) => {
     const client = io(socketUrl, {
       auth: { token },
       transports: ['websocket', 'polling'],
+      reconnectionAttempts: 3,
     });
 
     client.on('notification:new', (payload) => {
