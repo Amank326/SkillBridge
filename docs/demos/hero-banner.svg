@@ -1,0 +1,58 @@
+<svg width="1200" height="260" viewBox="0 0 1200 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1200" y2="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1B4B"/>
+      <stop offset="50%" stop-color="#312E81"/>
+      <stop offset="100%" stop-color="#4338CA"/>
+    </linearGradient>
+    <linearGradient id="shineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#C7D2FE" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="260" rx="20" fill="url(#bgGrad)"/>
+
+  <!-- Animated floating orbs -->
+  <circle cx="150" cy="70" r="65" fill="#6366F1" fill-opacity="0.18">
+    <animate attributeName="cy" values="70;90;70" dur="5s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="1050" cy="190" r="85" fill="#38BDF8" fill-opacity="0.14">
+    <animate attributeName="cy" values="190;165;190" dur="6s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="620" cy="40" r="35" fill="#10B981" fill-opacity="0.15">
+    <animate attributeName="cx" values="620;660;620" dur="7s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- Live Badge -->
+  <rect x="445" y="34" width="310" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.12" stroke="#818CF8" stroke-opacity="0.5"/>
+  <circle cx="468" cy="49" r="5" fill="#10B981">
+    <animate attributeName="r" values="4;7;4" dur="1.6s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="1;0.4;1" dur="1.6s" repeatCount="indefinite"/>
+  </circle>
+  <text x="484" y="54" fill="#E0E7FF" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="1.1">
+    MERN FULL-STACK • REAL-TIME READY
+  </text>
+
+  <!-- Brand Logo + Title -->
+  <rect x="415" y="84" width="62" height="62" rx="16" fill="#FFFFFF"/>
+  <text x="446" y="125" text-anchor="middle" fill="#4338CA" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="900">SB</text>
+  <text x="495" y="129" fill="#FFFFFF" font-family="Segoe UI, Arial, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">
+    Skill<tspan fill="#93C5FD">Bridge</tspan>
+  </text>
+
+  <!-- Animated shimmer bar -->
+  <rect x="260" y="162" width="680" height="3" rx="1.5" fill="#6366F1" fill-opacity="0.4"/>
+  <rect x="260" y="162" width="180" height="3" rx="1.5" fill="url(#shineGrad)">
+    <animate attributeName="x" values="260;760;260" dur="4s" repeatCount="indefinite"/>
+  </rect>
+
+  <!-- Feature Pills -->
+  <text x="600" y="198" text-anchor="middle" fill="#E0E7FF" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="600">
+    Smart Discovery  •  GeoJSON Maps  •  Escrow &amp; Cash  •  PDF Invoices  •  Live Chat
+  </text>
+  <text x="600" y="228" text-anchor="middle" fill="#94A3B8" font-family="Segoe UI, Arial, sans-serif" font-size="13">
+    Trusted Local Services for Customers, Verified Professionals, and Platform Admins
+  </text>
+</svg>

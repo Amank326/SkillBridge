@@ -6,6 +6,10 @@ const mongoose = require('mongoose');
  * starts an in-memory MongoDB instance via mongodb-memory-server.
  */
 const connectDB = async () => {
+  if (mongoose.connection.readyState === 1) {
+    return { conn: mongoose.connection, usingMemoryDb: false };
+  }
+
   const uri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/skillbridge';
 
   if (process.env.USE_MEMORY_DB === 'true') {

@@ -1,0 +1,28 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: skillbridge-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - skillbridge_mongo_data:/data/db
+
+  skillbridge:
+    build: .
+    image: amank326/skillbridge:latest
+    container_name: skillbridge-app
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      MONGO_URI: mongodb://mongo:27017/skillbridge
+      JWT_SECRET: ${JWT_SECRET:-change_this_secret_before_production}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:5000}
+    depends_on:
+      - mongo
+
+volumes:
+  skillbridge_mongo_data:
