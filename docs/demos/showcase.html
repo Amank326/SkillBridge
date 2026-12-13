@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkillBridge — Cinematic Video Showcase</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #1e1b4b, #0f172a 60%);
+      color: #f8fafc;
+      min-height: 100vh;
+      padding: 40px 24px 64px;
+    }
+    .wrap { max-width: 1200px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 16px; margin-bottom: 32px; padding-bottom: 20px;
+      border-bottom: 1px solid rgba(99, 102, 241, 0.35);
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo {
+      width: 48px; height: 48px; border-radius: 14px; background: #4f46e5;
+      display: grid; place-items: center; font-weight: 800; font-size: 20px;
+      box-shadow: 0 8px 24px rgba(79, 70, 229, 0.45);
+    }
+    h1 { font-size: 26px; font-weight: 700; }
+    .sub { color: #94a3b8; font-size: 14px; margin-top: 4px; }
+    .pill {
+      padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      background: rgba(16, 185, 129, 0.14); color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.45);
+    }
+    .hero-card {
+      background: rgba(15, 23, 42, 0.86); border: 1.5px solid rgba(99, 102, 241, 0.55);
+      border-radius: 20px; padding: 20px; margin-bottom: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 24px;
+    }
+    .card {
+      background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(99, 102, 241, 0.35);
+      border-radius: 18px; padding: 18px;
+    }
+    .badge {
+      display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.05em;
+      padding: 4px 10px; border-radius: 999px; background: #312e81; color: #c7d2fe;
+      margin-bottom: 8px;
+    }
+    .card h2, .hero-card h2 { font-size: 18px; margin-bottom: 6px; }
+    .desc { color: #cbd5e1; font-size: 13.5px; margin-bottom: 14px; }
+    video {
+      width: 100%; border-radius: 12px; background: #020617;
+      border: 1px solid rgba(148, 163, 184, 0.25); outline: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">SB</div>
+        <div>
+          <h1>SkillBridge — Cinematic Video Showcase</h1>
+          <div class="sub">720p HD H.264 Walkthrough Reels • Stereo Electronic Soundtrack &amp; Synced SFX</div>
+        </div>
+      </div>
+      <div class="pill">Live: skillbridge-alpha-one.vercel.app</div>
+    </header>
+
+    <div class="hero-card">
+      <span class="badge">MASTER REEL • 18.25s • SLIDE 12</span>
+      <h2>Full End-to-End Keynote Walkthrough</h2>
+      <p class="desc">Combines 3 custom AI 3D visuals with live Vercel captures across Discovery, Maps, Escrow/Cash, Provider Scheduler, FinTech PDF Invoices &amp; Socket.io Chat.</p>
+      <video controls poster="video-poster.png" preload="metadata">
+        <source src="SkillBridge_Demo_Video.mp4" type="video/mp4" />
+      </video>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <span class="badge">VIDEO 01 • 10.21s • SLIDE 5</span>
+        <h2>Smart Discovery &amp; GeoJSON Maps</h2>
+        <p class="desc">AI keyword resolution (&ldquo;Fan repair&rdquo; → Electrician), verified cards &amp; interactive Leaflet pins.</p>
+        <video controls poster="poster_01_maps.png" preload="metadata">
+          <source src="01_Discovery_SmartMaps.mp4" type="video/mp4" />
+        </video>
+      </div>
+
+      <div class="card">
+        <span class="badge">VIDEO 02 • 10.21s • SLIDE 7</span>
+        <h2>Booking Trust, 4-Digit OTP &amp; Escrow/Cash</h2>
+        <p class="desc">Verified provider profile, slot-filtered booking modal, Cash revert lock &amp; 1-Click Quick Book.</p>
+        <video controls poster="poster_02_booking.png" preload="metadata">
+          <source src="02_Booking_Escrow_Cash.mp4" type="video/mp4" />
+        </video>
+      </div>
+
+      <div class="card">
+        <span class="badge">VIDEO 03 • 8.38s • SLIDE 8</span>
+        <h2>Provider Pro Controls &amp; jsPDF Invoices</h2>
+        <p class="desc">Emergency SLA toggle, 9 AM–8 PM working-hours scheduler &amp; branded 1-click PDF invoice receipts.</p>
+        <video controls poster="poster_03_fintech.png" preload="metadata">
+          <source src="03_Provider_FinTech_Invoices.mp4" type="video/mp4" />
+        </video>
+      </div>
+
+      <div class="card">
+        <span class="badge">VIDEO 04 • 8.38s • SLIDE 10</span>
+        <h2>Socket.io Chat &amp; Admin Rising Demand</h2>
+        <p class="desc">WhatsApp-style booking chat, Read-only audit lock &amp; 7-day search trends leaderboard.</p>
+        <video controls poster="poster_04_chat_admin.png" preload="metadata">
+          <source src="04_SocketChat_Admin_AI.mp4" type="video/mp4" />
+        </video>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
