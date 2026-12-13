@@ -205,7 +205,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     message: 'SkillBridge Backend API is running',
-    mongoConfigured: Boolean(process.env.MONGO_URI),
+    mongoConfigured: Boolean(process.env.MONGO_URI || process.env.MONGODB_URI),
     dbState: mongoose.connection.readyState,
   });
 });
@@ -225,9 +225,10 @@ app.use('/api', async (req, res, next) => {
   } catch (error) {
     serverlessDbPromise = null;
     return res.status(500).json({
-      message: process.env.MONGO_URI
-        ? `MongoDB connection failed: ${error.message}`
-        : 'MONGO_URI environment variable is missing in Vercel Project Settings.',
+      message:
+        process.env.MONGO_URI || process.env.MONGODB_URI
+          ? `MongoDB connection failed: ${error.message}`
+          : 'MONGO_URI environment variable is missing in Vercel Project Settings.',
     });
   }
 });

@@ -10,7 +10,10 @@ const connectDB = async ({ exitOnError = true } = {}) => {
     return { conn: mongoose.connection, usingMemoryDb: false };
   }
 
-  const uri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/skillbridge';
+  const uri =
+    process.env.MONGO_URI ||
+    process.env.MONGODB_URI ||
+    'mongodb://127.0.0.1:27017/skillbridge';
 
   if (process.env.USE_MEMORY_DB === 'true') {
     const { MongoMemoryServer } = require('mongodb-memory-server');
