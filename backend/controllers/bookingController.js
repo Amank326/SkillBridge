@@ -3,6 +3,7 @@ const Service = require('../models/Service');
 const User = require('../models/User');
 const Review = require('../models/Review');
 const SearchLog = require('../models/SearchLog');
+const { getPlatformSettings } = require('../models/PlatformSetting');
 const { calculateDynamicPrice, calculateDistanceKm } = require('../utils/pricing');
 const { sendNotification } = require('../utils/notify');
 const {
@@ -161,7 +162,8 @@ const enrichAndRankProviders = async ({
         availabilityStartHour: startHour,
         availabilityEndHour: endHour,
         availableTimeSlots,
-        isIdentityVerified: Boolean(prov.isIdentityVerified),
+        isIdentityVerified: Boolean(prov.isIdentityVerified || prov.kycStatus === 'Verified'),
+        kycStatus: prov.kycStatus || (prov.isIdentityVerified ? 'Verified' : 'Not_Submitted'),
         subscriptionTier: prov.subscriptionTier || 'Free',
         averageRating: avgRating,
         totalReviews: prov.totalReviews ?? 0,
@@ -221,6 +223,11 @@ const enrichAndRankProviders = async ({
       const distB = b.distanceKm !== null && b.distanceKm !== undefined ? b.distanceKm : Infinity;
       if (distA !== distB) return distA - distB;
     }
+
+    // Prioritize KYC / Blue-Tick verified providers in search results
+    const verifiedDiff =
+      (b.isIdentityVerified ? 1 : 0) - (a.isIdentityVerified ? 1 : 0);
+    if (verifiedDiff !== 0) return verifiedDiff;
 
     const proDiff =
       (b.subscriptionTier === 'Pro' ? 1 : 0) -
@@ -304,6 +311,15 @@ const createBooking = async (req, res) => {
     if (provider.isAvailable === false) {
       return res.status(400).json({
         message: 'This provider is currently offline and unavailable for booking',
+      });
+    }
+
+    const settings = await getPlatformSettings();
+    const providerKycVerified =
+      provider.kycStatus === 'Verified' || Boolean(provider.isIdentityVerified);
+    if (settings.requireKycForServices && !providerKycVerified) {
+      return res.status(403).json({
+        message: 'This provider is awaiting KYC Identity Verification and cannot accept bookings yet.',
       });
     }
 
@@ -706,17 +722,21 @@ const getVerifiedProvidersByCategory = async (req, res) => {
       serviceQuery.category = new RegExp(`^${category}$`, 'i');
     }
 
+    const settings = await getPlatformSettings();
     const userFilter = {
       role: 'provider',
       isVerified: true,
       isAvailable: { $ne: false },
     };
+    if (settings.requireKycForServices) {
+      userFilter.$or = [{ kycStatus: 'Verified' }, { isIdentityVerified: true }];
+    }
     if (emergencyOnly) {
       userFilter.isEmergencyAvailable = true;
     }
 
     const [providersList, servicesList] = await Promise.all([
-      User.find(userFilter).select('-password -govtIdImage'),
+      User.find(userFilter).select('-password -govtIdImage -idProofImage'),
       Service.find(serviceQuery),
     ]);
 
@@ -783,6 +803,7 @@ const getNearbyProviders = async (req, res) => {
       serviceQuery.category = new RegExp(`^${category}$`, 'i');
     }
 
+    const settings = await getPlatformSettings();
     const userQuery = {
       role: 'provider',
       isVerified: true,
@@ -794,12 +815,15 @@ const getNearbyProviders = async (req, res) => {
         },
       },
     };
+    if (settings.requireKycForServices) {
+      userQuery.$or = [{ kycStatus: 'Verified' }, { isIdentityVerified: true }];
+    }
     if (emergencyOnly) {
       userQuery.isEmergencyAvailable = true;
     }
 
     const [nearbyProviders, servicesList] = await Promise.all([
-      User.find(userQuery).select('-password -govtIdImage'),
+      User.find(userQuery).select('-password -govtIdImage -idProofImage'),
       Service.find(serviceQuery),
     ]);
 
@@ -840,7 +864,7 @@ const getProviderProfile = async (req, res) => {
       _id: req.params.id,
       role: 'provider',
       isVerified: true,
-    }).select('-password -govtIdImage');
+    }).select('-password -govtIdImage -idProofImage');
 
     if (!provider) {
       return res.status(404).json({ message: 'Verified service provider not found' });
@@ -1085,6 +1109,15 @@ const quickBook = async (req, res) => {
     if (provider.isAvailable === false) {
       return res.status(400).json({
         message: 'This provider is currently offline and unavailable for booking',
+      });
+    }
+
+    const settings = await getPlatformSettings();
+    const providerKycVerified =
+      provider.kycStatus === 'Verified' || Boolean(provider.isIdentityVerified);
+    if (settings.requireKycForServices && !providerKycVerified) {
+      return res.status(403).json({
+        message: 'This provider is awaiting KYC Identity Verification and cannot accept bookings yet.',
       });
     }
 

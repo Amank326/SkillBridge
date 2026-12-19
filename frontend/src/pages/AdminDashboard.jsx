@@ -14,6 +14,10 @@ import {
   TrendingUp,
   Flame,
   MessageSquare,
+  Eye,
+  XCircle,
+  X,
+  ShieldAlert,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -41,6 +45,11 @@ export default function AdminDashboard() {
   });
   const [pendingProviders, setPendingProviders] = useState([]);
   const [pendingIdentityProviders, setPendingIdentityProviders] = useState([]);
+  const [requireKycForServices, setRequireKycForServices] = useState(true);
+  const [togglingGuardrail, setTogglingGuardrail] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState(null);
+  const [rejectFeedback, setRejectFeedback] = useState('');
+  const [processingKyc, setProcessingKyc] = useState(false);
   const [users, setUsers] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [bookingStatusFilter, setBookingStatusFilter] = useState('All');
@@ -61,6 +70,9 @@ export default function AdminDashboard() {
       }
       setPendingProviders(data.pendingProviders || []);
       setPendingIdentityProviders(data.pendingIdentityProviders || []);
+      if (typeof data.requireKycForServices === 'boolean') {
+        setRequireKycForServices(data.requireKycForServices);
+      }
       setUsers(data.users || []);
       setBookings(data.bookings || []);
     } catch (err) {
@@ -101,21 +113,89 @@ export default function AdminDashboard() {
 
   const handleApproveIdentity = async (providerId) => {
     setError('');
+    setProcessingKyc(true);
     try {
-      await api.put(`/admin/approve-identity/${providerId}`);
+      const { data } = await api.put(`/admin/kyc/approve/${providerId}`);
       setPendingIdentityProviders((prev) => prev.filter((p) => p._id !== providerId));
+      setPendingProviders((prev) => prev.filter((p) => p._id !== providerId));
       setUsers((prev) =>
         prev.map((u) =>
           u._id === providerId
-            ? { ...u, isIdentityVerified: true, identityStatus: 'verified' }
+            ? {
+                ...u,
+                isVerified: true,
+                isIdentityVerified: true,
+                identityStatus: 'verified',
+                kycStatus: 'Verified',
+                kycFeedback: '',
+                kycVerifiedAt: data.provider?.kycVerifiedAt || new Date().toISOString(),
+              }
             : u
         )
       );
-      toast.success('Identity Blue Tick Approved!');
+      setReviewTarget(null);
+      setRejectFeedback('');
+      toast.success('KYC Verified & Blue Tick Granted!');
     } catch (err) {
-      const msg = err.response?.data?.message || 'Failed to approve identity.';
+      const msg = err.response?.data?.message || 'Failed to approve KYC.';
       setError(msg);
       toast.error(msg);
+    } finally {
+      setProcessingKyc(false);
+    }
+  };
+
+  const handleRejectIdentity = async (e) => {
+    e.preventDefault();
+    if (!reviewTarget) return;
+    if (rejectFeedback.trim().length < 3) {
+      toast.error('Please enter a rejection reason (e.g., "Image blurry").');
+      return;
+    }
+    setProcessingKyc(true);
+    try {
+      await api.put(`/admin/kyc/reject/${reviewTarget._id}`, {
+        reason: rejectFeedback.trim(),
+      });
+      setPendingIdentityProviders((prev) =>
+        prev.filter((p) => p._id !== reviewTarget._id)
+      );
+      setUsers((prev) =>
+        prev.map((u) =>
+          u._id === reviewTarget._id
+            ? {
+                ...u,
+                isVerified: false,
+                isIdentityVerified: false,
+                identityStatus: 'rejected',
+                kycStatus: 'Rejected',
+                kycFeedback: rejectFeedback.trim(),
+              }
+            : u
+        )
+      );
+      setReviewTarget(null);
+      setRejectFeedback('');
+      toast.success('KYC Rejected with feedback sent to provider.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to reject KYC.');
+    } finally {
+      setProcessingKyc(false);
+    }
+  };
+
+  const handleToggleGuardrail = async () => {
+    setTogglingGuardrail(true);
+    try {
+      const { data } = await api.put('/admin/kyc-guardrail', {
+        requireKycForServices: !requireKycForServices,
+      });
+      setRequireKycForServices(Boolean(data.requireKycForServices));
+      toast.success(data.message);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update KYC guardrail.');
+    } finally {
+      setTogglingGuardrail(false);
     }
   };
 
@@ -149,8 +229,13 @@ export default function AdminDashboard() {
   const navItems = [
     { id: 'all', label: 'Overview', icon: LayoutDashboard },
     {
+      id: 'audit',
+      label: `Audit & Verifications (${pendingIdentityProviders.length})`,
+      icon: BadgeCheck,
+    },
+    {
       id: 'approvals',
-      label: `Approvals (${pendingProviders.length + pendingIdentityProviders.length})`,
+      label: `Approvals (${pendingProviders.length})`,
       icon: ShieldCheck,
     },
     { id: 'users', label: `Users (${users.length})`, icon: Users },
@@ -158,6 +243,7 @@ export default function AdminDashboard() {
     { id: 'transactions', label: 'Transactions', icon: Wallet },
   ];
 
+  const showAudit = activeSection === 'all' || activeSection === 'audit';
   const showApprovals = activeSection === 'all' || activeSection === 'approvals';
   const showUsers = activeSection === 'all' || activeSection === 'users';
   const showBookings = activeSection === 'all' || activeSection === 'bookings';
@@ -388,61 +474,114 @@ export default function AdminDashboard() {
               </section>
             )}
 
-            {/* Table 1B: Government ID Verification (Blue Tick) */}
-            {showApprovals && (
+            {/* Audit & Verifications: Pending KYC Table + Guardrail Toggle */}
+            {showAudit && (
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
                     <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                       <BadgeCheck className="w-5 h-5 text-sky-500" />
-                      Identity Verification (Blue Tick) Queue
+                      Audit &amp; Verifications (Provider KYC Queue)
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Review uploaded Government IDs and grant the verified Blue Tick badge.
+                      Click any pending provider to inspect Aadhar/PAN/Voter ID proof, approve Blue Tick, or reject with reason.
                     </p>
                   </div>
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70">
-                    {pendingIdentityProviders.length} Pending IDs
-                  </span>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleToggleGuardrail}
+                      disabled={togglingGuardrail}
+                      className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
+                        requireKycForServices
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                          : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70'
+                      }`}
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      {requireKycForServices
+                        ? 'KYC Guardrail: STRICT (Required)'
+                        : 'KYC Guardrail: RELAXED (Optional)'}
+                    </button>
+
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70">
+                      {pendingIdentityProviders.length} Pending KYC
+                    </span>
+                  </div>
                 </div>
 
                 {pendingIdentityProviders.length === 0 ? (
                   <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                    No Government IDs pending Blue-Tick review.
+                    No providers with KYC Status &quot;Pending&quot; awaiting review.
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {pendingIdentityProviders.map((prov) => (
-                      <div
-                        key={prov._id}
-                        className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                      >
-                        <div className="flex items-center gap-4">
-                          {prov.govtIdImage && (
-                            <img
-                              src={prov.govtIdImage}
-                              alt={`${prov.name} Govt ID`}
-                              className="w-28 h-16 object-cover rounded-lg border border-slate-200 dark:border-slate-800 shrink-0"
-                            />
-                          )}
-                          <div>
-                            <p className="font-bold text-slate-900 dark:text-slate-100">{prov.name}</p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">{prov.email}</p>
-                            <p className="text-xs text-sky-700 dark:text-sky-300 font-medium mt-0.5">
-                              Govt ID uploaded for Blue Tick
-                            </p>
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => handleApproveIdentity(prov._id)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition self-start sm:self-center"
-                        >
-                          <BadgeCheck className="w-4 h-4" />
-                          Approve ID (Blue Tick)
-                        </button>
-                      </div>
-                    ))}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 dark:bg-slate-950 text-xs uppercase text-slate-500 dark:text-slate-400">
+                        <tr>
+                          <th className="px-6 py-3">Provider</th>
+                          <th className="px-6 py-3">ID Type</th>
+                          <th className="px-6 py-3">ID Preview</th>
+                          <th className="px-6 py-3">KYC Status</th>
+                          <th className="px-6 py-3 text-right">Audit Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {pendingIdentityProviders.map((prov) => (
+                          <tr
+                            key={prov._id}
+                            onClick={() => {
+                              setReviewTarget(prov);
+                              setRejectFeedback('');
+                            }}
+                            className="hover:bg-slate-50/70 dark:hover:bg-slate-800/60 cursor-pointer transition"
+                          >
+                            <td className="px-6 py-4">
+                              <p className="font-bold text-slate-900 dark:text-slate-100">
+                                {prov.name}
+                              </p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                                {prov.email}
+                              </p>
+                            </td>
+                            <td className="px-6 py-4 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              {prov.idProofType || 'Government ID'}
+                            </td>
+                            <td className="px-6 py-4">
+                              {(prov.idProofImage || prov.govtIdImage) ? (
+                                <img
+                                  src={prov.idProofImage || prov.govtIdImage}
+                                  alt={`${prov.name} ID`}
+                                  className="w-24 h-14 object-cover rounded-lg border border-slate-200 dark:border-slate-700"
+                                />
+                              ) : (
+                                <span className="text-xs text-slate-400">No preview</span>
+                              )}
+                            </td>
+                            <td className="px-6 py-4">
+                              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-yellow-100 dark:bg-amber-950/70 text-yellow-800 dark:text-amber-300 border border-yellow-200 dark:border-amber-800/70">
+                                Pending
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 text-right">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setReviewTarget(prov);
+                                  setRejectFeedback('');
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                Review ID
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </section>
@@ -731,6 +870,119 @@ export default function AdminDashboard() {
         onClose={() => setChatTarget(null)}
         booking={chatTarget}
       />
+
+      {/* Admin KYC Review Modal */}
+      {reviewTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 p-6 max-h-[92vh] overflow-y-auto space-y-5">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <BadgeCheck className="w-5 h-5 text-sky-500" />
+                  KYC Verification Audit — {reviewTarget.name}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {reviewTarget.email} • {reviewTarget.idProofType || 'Government ID'}
+                  {reviewTarget.kycSubmittedAt
+                    ? ` • Submitted ${new Date(reviewTarget.kycSubmittedAt).toLocaleString()}`
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewTarget(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
+                aria-label="Close Review Modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                Uploaded ID Proof Document
+              </p>
+              {(reviewTarget.idProofImage || reviewTarget.govtIdImage) ? (
+                <img
+                  src={reviewTarget.idProofImage || reviewTarget.govtIdImage}
+                  alt={`${reviewTarget.name} ID Proof`}
+                  className="w-full max-h-72 object-contain rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+              ) : (
+                <div className="h-44 flex items-center justify-center text-sm text-slate-500">
+                  No document image attached.
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => handleApproveIdentity(reviewTarget._id)}
+                disabled={processingKyc}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {processingKyc ? 'Approving...' : 'Approve KYC & Grant Blue Tick'}
+              </button>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Or reject below with feedback reason
+              </span>
+            </div>
+
+            <form
+              onSubmit={handleRejectIdentity}
+              className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3"
+            >
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 text-rose-500" />
+                Reject Reason (Sent to Provider)
+              </label>
+
+              <div className="flex flex-wrap gap-2">
+                {['Image blurry', 'Invalid ID', 'Name mismatch', 'Expired document'].map(
+                  (preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setRejectFeedback(preset)}
+                      className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition"
+                    >
+                      {preset}
+                    </button>
+                  )
+                )}
+              </div>
+
+              <textarea
+                rows={2}
+                value={rejectFeedback}
+                onChange={(e) => setRejectFeedback(e.target.value)}
+                placeholder="e.g., Image blurry — please upload a clear Aadhar or PAN card photo..."
+                className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-700 rounded-xl text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-200 focus:border-rose-500"
+              />
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReviewTarget(null)}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={processingKyc}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 transition disabled:opacity-60"
+                >
+                  <XCircle className="w-4 h-4" />
+                  Reject KYC
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </DashboardLayout>
   );
 }

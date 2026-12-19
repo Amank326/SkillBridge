@@ -105,6 +105,33 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    idProofImage: {
+      type: String,
+      default: '',
+    },
+    idProofType: {
+      type: String,
+      enum: ['Aadhar Card', 'PAN Card', 'Voter ID', 'Driving License', ''],
+      default: '',
+    },
+    kycStatus: {
+      type: String,
+      enum: ['Not_Submitted', 'Pending', 'Verified', 'Rejected'],
+      default: 'Not_Submitted',
+    },
+    kycFeedback: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    kycSubmittedAt: {
+      type: Date,
+      default: null,
+    },
+    kycVerifiedAt: {
+      type: Date,
+      default: null,
+    },
     identityStatus: {
       type: String,
       enum: ['none', 'pending', 'verified', 'rejected'],

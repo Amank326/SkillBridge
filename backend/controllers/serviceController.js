@@ -1,18 +1,22 @@
 const Service = require('../models/Service');
+const { getPlatformSettings } = require('../models/PlatformSetting');
 const { computeSlotsForHours } = require('../utils/smartSearch');
 
 const FREE_SERVICE_LIMIT = 3;
 
 const getMyServiceProfile = async (req, res) => {
   try {
-    const services = await Service.find({ provider: req.user._id }).sort({
-      createdAt: -1,
-    });
+    const [services, settings] = await Promise.all([
+      Service.find({ provider: req.user._id }).sort({ createdAt: -1 }),
+      getPlatformSettings(),
+    ]);
     return res.status(200).json({
       service: services[0] || null,
       services,
       subscriptionTier: req.user.subscriptionTier || 'Free',
       freeLimit: FREE_SERVICE_LIMIT,
+      requireKycForServices: Boolean(settings.requireKycForServices),
+      kycStatus: req.user.kycStatus || (req.user.isIdentityVerified ? 'Verified' : 'Not_Submitted'),
     });
   } catch (error) {
     return res.status(500).json({
@@ -23,6 +27,15 @@ const getMyServiceProfile = async (req, res) => {
 
 const upsertServiceProfile = async (req, res) => {
   try {
+    const settings = await getPlatformSettings();
+    const isKycOk = req.user.kycStatus === 'Verified' || Boolean(req.user.isIdentityVerified);
+    if (settings.requireKycForServices && !isKycOk) {
+      return res.status(403).json({
+        message:
+          'KYC Verification Required: Please upload your Aadhar/PAN/Voter ID in Identity Verification and await Admin approval before listing services.',
+      });
+    }
+
     const { category, price, experience, description } = req.body;
 
     if (!category || price === undefined || price === '') {

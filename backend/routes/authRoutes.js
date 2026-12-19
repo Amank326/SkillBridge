@@ -23,6 +23,7 @@ router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfile);
 router.post('/upload-profile-image', protect, uploadProfileImage);
 router.post('/upload-govt-id', protect, roleCheck('provider'), uploadGovtId);
+router.post('/kyc/submit', protect, roleCheck('provider'), uploadGovtId);
 router.post('/upgrade-pro', protect, roleCheck('provider'), upgradeToPro);
 router.patch('/availability', protect, roleCheck('provider'), toggleAvailability);
 

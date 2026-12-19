@@ -103,18 +103,8 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     });
     providerToken = prov.data.token;
     providerId = prov.data.user.id;
-
-    // Provider creates a service listing
-    await api('/services/profile', {
-      method: 'POST',
-      token: providerToken,
-      body: {
-        category: 'Electrician',
-        price: 500,
-        experience: 6,
-        description: 'Certified electrical diagnostics and panel repair.',
-      },
-    });
+    assert.equal(prov.data.user.kycStatus, 'Not_Submitted');
+    assert.equal(prov.data.user.isVerified, false);
   });
 
   after(async () => {
@@ -132,27 +122,97 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  it('hides unapproved/offline providers and shows them once approved & available', async () => {
+  it('enforces KYC verification guardrails, reject feedback, approval, and offline visibility', async () => {
+    // 1. Unverified provider is blocked from listing a service while KYC Guardrail is ON
+    const blockedService = await api('/services/profile', {
+      method: 'POST',
+      token: providerToken,
+      body: {
+        category: 'Electrician',
+        price: 500,
+        experience: 6,
+        description: 'Certified electrical diagnostics and panel repair.',
+      },
+    });
+    assert.equal(blockedService.status, 403);
+
+    // 2. Provider submits Aadhar KYC -> becomes Pending
+    const submitRes = await api('/auth/kyc/submit', {
+      method: 'POST',
+      token: providerToken,
+      body: {
+        idProofType: 'Aadhar Card',
+        idProofImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      },
+    });
+    assert.equal(submitRes.status, 200);
+    assert.equal(submitRes.data.user.kycStatus, 'Pending');
+
     const beforeApprove = await api(
       '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=10'
     );
     assert.equal(beforeApprove.status, 200);
     assert.equal(beforeApprove.data.providers.length, 0);
 
-    // Admin approves provider
-    const approveRes = await api(`/admin/approve-provider/${providerId}`, {
+    // 3. Admin reject requires a reason; valid rejection sets Rejected + kycFeedback
+    const badReject = await api(`/admin/kyc/reject/${providerId}`, {
+      method: 'PUT',
+      token: adminToken,
+      body: { reason: '' },
+    });
+    assert.equal(badReject.status, 400);
+
+    const rejectRes = await api(`/admin/kyc/reject/${providerId}`, {
+      method: 'PUT',
+      token: adminToken,
+      body: { reason: 'Image blurry' },
+    });
+    assert.equal(rejectRes.status, 200);
+    assert.equal(rejectRes.data.provider.kycStatus, 'Rejected');
+    assert.equal(rejectRes.data.provider.kycFeedback, 'Image blurry');
+    assert.equal(rejectRes.data.provider.isVerified, false);
+
+    // 4. Provider re-submits clear ID -> Admin approves KYC (Verified + Blue Tick + timestamp)
+    await api('/auth/kyc/submit', {
+      method: 'POST',
+      token: providerToken,
+      body: {
+        idProofType: 'PAN Card',
+        idProofImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      },
+    });
+
+    const approveRes = await api(`/admin/kyc/approve/${providerId}`, {
       method: 'PUT',
       token: adminToken,
     });
     assert.equal(approveRes.status, 200);
+    assert.equal(approveRes.data.provider.kycStatus, 'Verified');
+    assert.equal(approveRes.data.provider.isVerified, true);
+    assert.equal(approveRes.data.provider.isIdentityVerified, true);
+    assert.ok(approveRes.data.provider.kycVerifiedAt);
+
+    // 5. Verified provider can now list a service and appears in nearby search
+    const allowedService = await api('/services/profile', {
+      method: 'POST',
+      token: providerToken,
+      body: {
+        category: 'Electrician',
+        price: 500,
+        experience: 6,
+        description: 'Certified electrical diagnostics and panel repair.',
+      },
+    });
+    assert.equal(allowedService.status, 200);
 
     const afterApprove = await api(
       '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=10'
     );
     assert.equal(afterApprove.status, 200);
     assert.equal(afterApprove.data.providers.length, 1);
+    assert.equal(afterApprove.data.providers[0].isIdentityVerified, true);
 
-    // Provider toggles offline
+    // 6. Provider toggles offline -> hidden from search
     const offRes = await api('/auth/availability', {
       method: 'PATCH',
       token: providerToken,
@@ -774,5 +834,71 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     assert.equal(adminAudit.status, 200);
     assert.equal(adminAudit.data.isReadOnly, true);
     assert.equal(adminAudit.data.messages.length, 1);
+  });
+
+  it('allows Admin to toggle KYC guardrail and prioritizes Blue-Tick Verified providers in search', async () => {
+    // 1. Relax KYC guardrail so un-KYC'd Admin-approved provider can list services
+    const relaxRes = await api('/admin/kyc-guardrail', {
+      method: 'PUT',
+      token: adminToken,
+      body: { requireKycForServices: false },
+    });
+    assert.equal(relaxRes.status, 200);
+    assert.equal(relaxRes.data.requireKycForServices, false);
+
+    const prov2 = await api('/auth/signup', {
+      method: 'POST',
+      body: {
+        name: 'NonKYC Provider',
+        email: 'nonkyc@test.com',
+        password: 'password123',
+        role: 'provider',
+        location: { type: 'Point', coordinates: [81.3415, 21.2264] },
+      },
+    });
+    const prov2Id = prov2.data.user.id;
+    const prov2Token = prov2.data.token;
+
+    await api(`/admin/approve-provider/${prov2Id}`, {
+      method: 'PUT',
+      token: adminToken,
+    });
+
+    const svcRes = await api('/services/profile', {
+      method: 'POST',
+      token: prov2Token,
+      body: {
+        category: 'Electrician',
+        price: 299,
+        experience: 2,
+        description: 'Basic home electrical service without KYC verification.',
+      },
+    });
+    assert.equal(svcRes.status, 200);
+
+    // 2. Search returns Blue-Tick KYC Verified provider FIRST ahead of non-KYC provider
+    const searchRes = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=10&category=Electrician'
+    );
+    assert.equal(searchRes.status, 200);
+    assert.equal(searchRes.data.providers.length, 2);
+    assert.equal(searchRes.data.providers[0].isIdentityVerified, true);
+    assert.equal(searchRes.data.providers[1].isIdentityVerified, false);
+
+    // 3. Re-enable strict KYC guardrail -> non-KYC provider is filtered out immediately
+    const strictRes = await api('/admin/kyc-guardrail', {
+      method: 'PUT',
+      token: adminToken,
+      body: { requireKycForServices: true },
+    });
+    assert.equal(strictRes.status, 200);
+    assert.equal(strictRes.data.requireKycForServices, true);
+
+    const filteredRes = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=10&category=Electrician'
+    );
+    assert.equal(filteredRes.status, 200);
+    assert.equal(filteredRes.data.providers.length, 1);
+    assert.equal(filteredRes.data.providers[0].isIdentityVerified, true);
   });
 });

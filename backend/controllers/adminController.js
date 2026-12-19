@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const SearchLog = require('../models/SearchLog');
+const { getPlatformSettings } = require('../models/PlatformSetting');
 const { sendNotification } = require('../utils/notify');
 
 const getAdminOverview = async (req, res) => {
@@ -15,6 +16,7 @@ const getAdminOverview = async (req, res) => {
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
     const [
+      settings,
       totalUsers,
       verifiedProviders,
       pendingVerifications,
@@ -25,6 +27,7 @@ const getAdminOverview = async (req, res) => {
       bookingsList,
       demandStats,
     ] = await Promise.all([
+      getPlatformSettings(),
       User.countDocuments({ role: { $ne: 'admin' } }),
       User.countDocuments({ role: 'provider', isVerified: true }),
       User.countDocuments({ role: 'provider', isVerified: false }),
@@ -32,16 +35,19 @@ const getAdminOverview = async (req, res) => {
       User.find({ role: 'provider', isVerified: false })
         .select('-password')
         .sort({ createdAt: -1 }),
-      User.find({ role: 'provider', identityStatus: 'pending' })
+      User.find({
+        role: 'provider',
+        $or: [{ kycStatus: 'Pending' }, { identityStatus: 'pending' }],
+      })
         .select('-password')
-        .sort({ createdAt: -1 }),
+        .sort({ kycSubmittedAt: -1, createdAt: -1 }),
       User.find({ role: { $ne: 'admin' } })
         .select('-password')
         .sort({ createdAt: -1 }),
       Booking.find(bookingFilter)
         .select('-startCode')
         .populate('customer', 'name email')
-        .populate('provider', 'name email isVerified isIdentityVerified')
+        .populate('provider', 'name email isVerified isIdentityVerified kycStatus')
         .sort({ createdAt: -1 }),
       SearchLog.aggregate([
         { $match: { createdAt: { $gte: sevenDaysAgo } } },
@@ -73,6 +79,7 @@ const getAdminOverview = async (req, res) => {
         pendingVerifications,
         totalBookings,
       },
+      requireKycForServices: Boolean(settings.requireKycForServices),
       risingDemand,
       pendingProviders: pendingProvidersList,
       pendingIdentityProviders: pendingIdentityList,
@@ -98,6 +105,13 @@ const approveProvider = async (req, res) => {
     }
 
     provider.isVerified = true;
+    if (provider.kycStatus === 'Pending' || provider.identityStatus === 'pending') {
+      provider.kycStatus = 'Verified';
+      provider.identityStatus = 'verified';
+      provider.isIdentityVerified = true;
+      provider.kycFeedback = '';
+      provider.kycVerifiedAt = new Date();
+    }
     await provider.save();
 
     await sendNotification({
@@ -120,8 +134,8 @@ const approveProvider = async (req, res) => {
 };
 
 /**
- * @desc    Approve provider's Government ID for Blue Tick (Identity Verified)
- * @route   PUT /api/admin/approve-identity/:id
+ * @desc    Approve provider's KYC Identity Document & grant Blue Tick
+ * @route   PUT /api/admin/kyc/approve/:id (and /api/admin/approve-identity/:id)
  * @access  Private (Admin)
  */
 const approveIdentity = async (req, res) => {
@@ -135,17 +149,108 @@ const approveIdentity = async (req, res) => {
       return res.status(404).json({ message: 'Provider not found' });
     }
 
+    provider.isVerified = true;
     provider.isIdentityVerified = true;
     provider.identityStatus = 'verified';
+    provider.kycStatus = 'Verified';
+    provider.kycFeedback = '';
+    provider.kycVerifiedAt = new Date();
     await provider.save();
 
+    await sendNotification({
+      io: req.app.get('io'),
+      userId: provider._id,
+      title: 'KYC Verified & Blue Tick Active!',
+      message: 'Congratulations! Your ID proof was approved. Your profile now shows the Blue Tick and can accept bookings.',
+      type: 'verification',
+    });
+
     return res.status(200).json({
-      message: `${provider.name} is now Identity Verified (Blue Tick)!`,
+      message: `${provider.name} is now KYC Verified with Blue Tick!`,
       provider,
     });
   } catch (error) {
     return res.status(500).json({
-      message: error.message || 'Failed to approve identity verification',
+      message: error.message || 'Failed to approve KYC verification',
+    });
+  }
+};
+
+/**
+ * @desc    Reject provider's KYC submission with mandatory admin feedback reason
+ * @route   PUT /api/admin/kyc/reject/:id
+ * @access  Private (Admin)
+ */
+const rejectIdentity = async (req, res) => {
+  try {
+    const reasonText = String(req.body?.reason || req.body?.kycFeedback || '').trim();
+    if (reasonText.length < 3) {
+      return res.status(400).json({
+        message: 'Please provide a clear rejection reason (e.g., "Image blurry", "Invalid ID").',
+      });
+    }
+
+    const provider = await User.findOne({
+      _id: req.params.id,
+      role: 'provider',
+    }).select('-password');
+
+    if (!provider) {
+      return res.status(404).json({ message: 'Provider not found' });
+    }
+
+    provider.kycStatus = 'Rejected';
+    provider.identityStatus = 'rejected';
+    provider.isIdentityVerified = false;
+    provider.isVerified = false;
+    provider.kycFeedback = reasonText;
+    provider.kycVerifiedAt = null;
+    await provider.save();
+
+    await sendNotification({
+      io: req.app.get('io'),
+      userId: provider._id,
+      title: 'KYC Verification Rejected',
+      message: `Your ID proof needs re-submission: "${reasonText}". Please upload a clear document in Identity Verification.`,
+      type: 'verification',
+    });
+
+    return res.status(200).json({
+      message: `KYC rejected for ${provider.name}. Feedback sent to provider.`,
+      provider,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to reject KYC verification',
+    });
+  }
+};
+
+/**
+ * @desc    Toggle whether KYC verification is strictly required before listing services or receiving bookings
+ * @route   PUT /api/admin/kyc-guardrail
+ * @access  Private (Admin)
+ */
+const toggleKycGuardrail = async (req, res) => {
+  try {
+    const settings = await getPlatformSettings();
+    const nextValue =
+      typeof req.body?.requireKycForServices === 'boolean'
+        ? req.body.requireKycForServices
+        : !settings.requireKycForServices;
+
+    settings.requireKycForServices = nextValue;
+    await settings.save();
+
+    return res.status(200).json({
+      requireKycForServices: settings.requireKycForServices,
+      message: settings.requireKycForServices
+        ? 'KYC Guardrail Enabled: Providers must complete KYC Verification to list services or receive bookings.'
+        : 'KYC Guardrail Relaxed: Admin-approved providers can list services without KYC.',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to update KYC guardrail setting',
     });
   }
 };
@@ -182,5 +287,7 @@ module.exports = {
   getAdminOverview,
   approveProvider,
   approveIdentity,
+  rejectIdentity,
+  toggleKycGuardrail,
   deleteUser,
 };

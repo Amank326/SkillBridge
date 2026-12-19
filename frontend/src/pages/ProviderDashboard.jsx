@@ -24,6 +24,10 @@ import {
   Zap,
   CalendarClock,
   MessageSquare,
+  BadgeCheck,
+  Upload,
+  AlertTriangle,
+  FileCheck2,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -56,6 +60,10 @@ export default function ProviderDashboard() {
   const [activeSection, setActiveSection] = useState('all');
   const [bookings, setBookings] = useState([]);
   const [myServices, setMyServices] = useState([]);
+  const [requireKycForServices, setRequireKycForServices] = useState(true);
+  const [kycDocType, setKycDocType] = useState(user?.idProofType || 'Aadhar Card');
+  const [kycImageData, setKycImageData] = useState(user?.idProofImage || user?.govtIdImage || '');
+  const [submittingKyc, setSubmittingKyc] = useState(false);
   const [loadingBookings, setLoadingBookings] = useState(true);
   const [serverDown, setServerDown] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
@@ -105,6 +113,9 @@ export default function ProviderDashboard() {
       ]);
       setBookings(bookingsRes.data.bookings || []);
       setMyServices(profileRes.data.services || []);
+      if (typeof profileRes.data.requireKycForServices === 'boolean') {
+        setRequireKycForServices(profileRes.data.requireKycForServices);
+      }
       setUnreadByBooking(unreadRes.data?.unreadByBooking || {});
 
       if (profileRes.data.service) {
@@ -413,16 +424,71 @@ export default function ProviderDashboard() {
     return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
   };
 
+  const handleKycFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please upload an image file (JPG, PNG, or WebP) of your ID.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      toast.error('ID proof image must be under 4 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setKycImageData(String(reader.result || ''));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmitKyc = async (e) => {
+    e.preventDefault();
+    if (!kycImageData) {
+      toast.error('Please upload your Aadhar, PAN, or Voter ID image first.');
+      return;
+    }
+    setSubmittingKyc(true);
+    try {
+      const { data } = await api.post('/auth/kyc/submit', {
+        idProofImage: kycImageData,
+        idProofType: kycDocType,
+      });
+      updateUser(data.user);
+      toast.success('KYC submitted! Status is now Pending Admin verification.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to submit KYC document.');
+    } finally {
+      setSubmittingKyc(false);
+    }
+  };
+
   const navItems = [
     { id: 'all', label: 'Overview', icon: LayoutDashboard },
     { id: 'requests', label: `Requests (${pendingRequests.length})`, icon: Clock },
     { id: 'profile', label: `Services (${myServices.length})`, icon: Settings },
+    { id: 'kyc', label: 'Identity Verification', icon: BadgeCheck },
     { id: 'transactions', label: 'Transactions', icon: Wallet },
   ];
 
   const showRequests = activeSection === 'all' || activeSection === 'requests';
   const showProfile = activeSection === 'all' || activeSection === 'profile';
+  const showKyc = activeSection === 'kyc' || (activeSection === 'all' && user?.kycStatus !== 'Verified');
   const showTransactions = activeSection === 'transactions';
+
+  const currentKycStatus =
+    user?.kycStatus || (user?.isIdentityVerified ? 'Verified' : 'Not_Submitted');
+  const isKycVerified = currentKycStatus === 'Verified' || Boolean(user?.isIdentityVerified);
+  const kycBadgeStyles = {
+    Not_Submitted:
+      'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+    Pending:
+      'bg-yellow-100 dark:bg-amber-950/70 text-yellow-800 dark:text-amber-300 border-yellow-200 dark:border-amber-800/70',
+    Verified:
+      'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70',
+    Rejected:
+      'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70',
+  };
 
   const isAvailable = user?.isAvailable !== false;
 
@@ -442,6 +508,146 @@ export default function ProviderDashboard() {
         className="space-y-8"
       >
         {serverDown && <ServerDownFallback onRetry={loadProviderDashboard} />}
+
+        {/* Identity Verification (KYC) Submission Card */}
+        {showKyc && !showTransactions && (
+          <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                  <BadgeCheck className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    Identity Verification (KYC)
+                    {isKycVerified && (
+                      <BadgeCheck className="w-5 h-5 text-sky-500" title="Blue Tick Active" />
+                    )}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Upload Aadhar Card, PAN Card, or Voter ID to unlock services, bookings & the customer-facing Blue Tick.
+                  </p>
+                </div>
+              </div>
+
+              <span
+                data-testid="provider-kyc-status"
+                className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border self-start sm:self-center ${
+                  kycBadgeStyles[currentKycStatus] || kycBadgeStyles.Not_Submitted
+                }`}
+              >
+                {currentKycStatus === 'Verified' && <CheckCircle2 className="w-3.5 h-3.5" />}
+                {currentKycStatus === 'Pending' && <Clock className="w-3.5 h-3.5" />}
+                {currentKycStatus === 'Rejected' && <AlertTriangle className="w-3.5 h-3.5" />}
+                {currentKycStatus.replace('_', ' ')}
+              </span>
+            </div>
+
+            {currentKycStatus === 'Rejected' && user?.kycFeedback && (
+              <div className="mb-4 p-4 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-sm flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Admin Rejection Feedback:</p>
+                  <p className="text-xs mt-0.5">{user.kycFeedback}</p>
+                </div>
+              </div>
+            )}
+
+            {isKycVerified ? (
+              <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <FileCheck2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                      Identity Verified — Blue Tick Active
+                    </p>
+                    <p className="text-xs text-emerald-700 dark:text-emerald-300">
+                      Document: {user?.idProofType || 'Government ID'}
+                      {user?.kycVerifiedAt
+                        ? ` • Verified on ${new Date(user.kycVerifiedAt).toLocaleDateString()}`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+                {(user?.idProofImage || user?.govtIdImage) && (
+                  <img
+                    src={user.idProofImage || user.govtIdImage}
+                    alt="Verified ID Proof"
+                    className="w-28 h-16 object-cover rounded-lg border border-emerald-300 dark:border-emerald-700"
+                  />
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitKyc} className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+                <div className="md:col-span-7 space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      ID Proof Document Type
+                    </label>
+                    <select
+                      value={kycDocType}
+                      onChange={(e) => setKycDocType(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500"
+                    >
+                      <option value="Aadhar Card">Aadhar Card</option>
+                      <option value="PAN Card">PAN Card</option>
+                      <option value="Voter ID">Voter ID</option>
+                      <option value="Driving License">Driving License</option>
+                    </select>
+                  </div>
+
+                  <label className="block border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 rounded-2xl p-5 text-center cursor-pointer bg-slate-50/70 dark:bg-slate-800/40 transition">
+                    <Upload className="w-7 h-7 text-indigo-600 dark:text-indigo-400 mx-auto mb-2" />
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      Click to upload Aadhar / PAN / Voter ID image
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      PNG, JPG, or WebP up to 4 MB (ensure photo and ID number are clearly legible)
+                    </p>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleKycFileChange}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={submittingKyc || !kycImageData}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
+                  >
+                    <BadgeCheck className="w-4 h-4" />
+                    {submittingKyc
+                      ? 'Submitting ID...'
+                      : currentKycStatus === 'Pending'
+                      ? 'Resubmit for Verification'
+                      : 'Submit for Verification'}
+                  </button>
+                </div>
+
+                <div className="md:col-span-5">
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-4 text-center">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                      ID Proof Preview
+                    </p>
+                    {kycImageData ? (
+                      <img
+                        src={kycImageData}
+                        alt="KYC Document Preview"
+                        className="w-full h-40 object-contain rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                      />
+                    ) : (
+                      <div className="h-40 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl">
+                        No document selected yet
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
 
         {/* Availability Toggle, Emergency Service Toggle & Time-Slot Scheduler */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-5">
@@ -965,6 +1171,27 @@ export default function ProviderDashboard() {
                     ? 'Pro Plan: List unlimited services.'
                     : `Free Plan: ${myServices.length}/3 services used.`}
                 </p>
+
+                {requireKycForServices && !isKycVerified && (
+                  <div className="mb-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 space-y-2">
+                    <p className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      KYC Verification Required to List Services
+                    </p>
+                    <p className="text-xs text-amber-800 dark:text-amber-300">
+                      {currentKycStatus === 'Pending'
+                        ? 'Your ID is awaiting Admin approval. Service creation unlocks right after KYC approval.'
+                        : 'Submit your Aadhar/PAN/Voter ID in Identity Verification before adding services.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('kyc')}
+                      className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
+                    >
+                      Open Identity Verification →
+                    </button>
+                  </div>
+                )}
 
                 <form onSubmit={handleSaveProfile} noValidate className="space-y-4">
                   <div>

@@ -7,6 +7,7 @@ const Booking = require('./models/Booking');
 const Review = require('./models/Review');
 const SearchLog = require('./models/SearchLog');
 const Message = require('./models/Message');
+const { PlatformSetting } = require('./models/PlatformSetting');
 
 dotenv.config({ path: path.join(__dirname, '.env') });
 
@@ -37,7 +38,10 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
       Booking.deleteMany({}),
       Service.deleteMany({}),
       User.deleteMany({}),
+      PlatformSetting.deleteMany({}),
     ]);
+
+    await PlatformSetting.create({ key: 'global', requireKycForServices: true });
 
     // 1. Admin User (credentials requested: admin@skillbridge.com / adminpassword)
     const admin = await User.create({
@@ -109,6 +113,11 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
         ],
         isIdentityVerified: true,
         identityStatus: 'verified',
+        kycStatus: 'Verified',
+        idProofType: 'Aadhar Card',
+        idProofImage: SAMPLE_GOVT_ID_SVG,
+        govtIdImage: SAMPLE_GOVT_ID_SVG,
+        kycVerifiedAt: new Date(),
         subscriptionTier: 'Pro',
       },
       {
@@ -132,6 +141,11 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
         ],
         isIdentityVerified: true,
         identityStatus: 'verified',
+        kycStatus: 'Verified',
+        idProofType: 'Aadhar Card',
+        idProofImage: SAMPLE_GOVT_ID_SVG,
+        govtIdImage: SAMPLE_GOVT_ID_SVG,
+        kycVerifiedAt: new Date(),
         subscriptionTier: 'Free',
       },
       {
@@ -155,6 +169,11 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
         ],
         isIdentityVerified: true,
         identityStatus: 'verified',
+        kycStatus: 'Verified',
+        idProofType: 'Aadhar Card',
+        idProofImage: SAMPLE_GOVT_ID_SVG,
+        govtIdImage: SAMPLE_GOVT_ID_SVG,
+        kycVerifiedAt: new Date(),
         subscriptionTier: 'Pro',
       },
       {
@@ -167,8 +186,13 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
         phone: '+91 99400 77889',
         bio: 'Home Tutor specializing in Mathematics, Science, and Coding for Classes 8–12.',
         isVerified: true,
-        isIdentityVerified: false,
-        identityStatus: 'none',
+        isIdentityVerified: true,
+        identityStatus: 'verified',
+        kycStatus: 'Verified',
+        idProofType: 'Aadhar Card',
+        idProofImage: SAMPLE_GOVT_ID_SVG,
+        govtIdImage: SAMPLE_GOVT_ID_SVG,
+        kycVerifiedAt: new Date(),
         subscriptionTier: 'Free',
       },
       {
@@ -181,9 +205,13 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
         phone: '+91 99500 99001',
         bio: 'Skilled carpenter for modular furniture assembly, door locks, and custom shelving.',
         isVerified: true,
-        isIdentityVerified: false,
-        identityStatus: 'pending',
+        isIdentityVerified: true,
+        identityStatus: 'verified',
+        kycStatus: 'Verified',
+        idProofType: 'PAN Card',
+        idProofImage: SAMPLE_GOVT_ID_SVG,
         govtIdImage: SAMPLE_GOVT_ID_SVG,
+        kycVerifiedAt: new Date(),
         subscriptionTier: 'Free',
       },
       {
@@ -196,8 +224,13 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
         phone: '+91 99600 12121',
         bio: 'House Cleaner providing deep home sanitization, sofa vacuuming, and kitchen degreasing.',
         isVerified: true,
-        isIdentityVerified: false,
-        identityStatus: 'none',
+        isIdentityVerified: true,
+        identityStatus: 'verified',
+        kycStatus: 'Verified',
+        idProofType: 'Voter ID',
+        idProofImage: SAMPLE_GOVT_ID_SVG,
+        govtIdImage: SAMPLE_GOVT_ID_SVG,
+        kycVerifiedAt: new Date(),
         subscriptionTier: 'Free',
       },
       {
@@ -208,10 +241,15 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
         addressText: 'Civic Centre, Bhilai',
         location: { type: 'Point', coordinates: [81.347, 21.221] },
         phone: '+91 99700 45454',
-        bio: 'Interior & exterior wall painter awaiting Admin verification.',
+        bio: 'Interior & exterior wall painter awaiting Admin KYC verification.',
         isVerified: false,
         isIdentityVerified: false,
-        identityStatus: 'none',
+        identityStatus: 'pending',
+        kycStatus: 'Pending',
+        idProofType: 'Aadhar Card',
+        idProofImage: SAMPLE_GOVT_ID_SVG,
+        govtIdImage: SAMPLE_GOVT_ID_SVG,
+        kycSubmittedAt: new Date(),
         subscriptionTier: 'Free',
       },
     ]);

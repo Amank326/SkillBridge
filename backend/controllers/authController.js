@@ -31,9 +31,15 @@ const formatUserResponse = (user) => ({
     Array.isArray(user.availableTimeSlots) && user.availableTimeSlots.length > 0
       ? user.availableTimeSlots
       : computeSlotsForHours(user.availabilityStartHour ?? 9, user.availabilityEndHour ?? 18),
-  isIdentityVerified: Boolean(user.isIdentityVerified),
+  isIdentityVerified: Boolean(user.isIdentityVerified || user.kycStatus === 'Verified'),
   identityStatus: user.identityStatus || 'none',
-  govtIdImage: user.govtIdImage || '',
+  govtIdImage: user.govtIdImage || user.idProofImage || '',
+  idProofImage: user.idProofImage || user.govtIdImage || '',
+  idProofType: user.idProofType || '',
+  kycStatus: user.kycStatus || (user.isIdentityVerified ? 'Verified' : 'Not_Submitted'),
+  kycFeedback: user.kycFeedback || '',
+  kycSubmittedAt: user.kycSubmittedAt || null,
+  kycVerifiedAt: user.kycVerifiedAt || null,
   subscriptionTier: user.subscriptionTier || 'Free',
   averageRating: user.averageRating ?? 0,
   totalReviews: user.totalReviews ?? 0,
@@ -259,29 +265,38 @@ const uploadProfileImage = async (req, res) => {
  */
 const uploadGovtId = async (req, res) => {
   try {
-    const { imageData } = req.body;
-    if (!imageData || typeof imageData !== 'string') {
-      return res.status(400).json({ message: 'Government ID image is required' });
+    const { imageData, idProofImage, idProofType = 'Aadhar Card' } = req.body;
+    const rawImage = idProofImage || imageData;
+    if (!rawImage || typeof rawImage !== 'string') {
+      return res.status(400).json({ message: 'ID proof image (Aadhar/PAN/Voter ID) is required' });
     }
+
+    const allowedTypes = ['Aadhar Card', 'PAN Card', 'Voter ID', 'Driving License'];
+    const resolvedType = allowedTypes.includes(idProofType) ? idProofType : 'Aadhar Card';
 
     const user = await User.findById(req.user._id);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    const { url } = await storeImage(imageData, 'skillbridge_govt_ids');
+    const { url } = await storeImage(rawImage, 'skillbridge_govt_ids');
+    user.idProofImage = url;
     user.govtIdImage = url;
+    user.idProofType = resolvedType;
+    user.kycStatus = 'Pending';
     user.identityStatus = 'pending';
     user.isIdentityVerified = false;
+    user.kycFeedback = '';
+    user.kycSubmittedAt = new Date();
     await user.save();
 
     return res.status(200).json({
-      message: 'Government ID submitted for Admin Blue-Tick review!',
+      message: 'Identity document submitted for Admin KYC verification!',
       user: formatUserResponse(user),
     });
   } catch (error) {
     return res.status(500).json({
-      message: error.message || 'Failed to upload Government ID',
+      message: error.message || 'Failed to submit KYC document',
     });
   }
 };
