@@ -410,7 +410,7 @@ const createBooking = async (req, res) => {
     await sendNotification({
       io: req.app.get('io'),
       userId: provider._id,
-      title: 'New Booking Request',
+      title: `New Booking Request for ${serviceCategory}!`,
       message:
         paymentMethod === 'Cash'
           ? `${req.user.name} requested ${serviceCategory} on ${parsed.bookingDateKey} (${timeSlot}) — ₹${finalPrice} Pay by Cash.`
@@ -419,6 +419,7 @@ const createBooking = async (req, res) => {
       bookingId: booking._id,
       eventName: 'new_booking',
       bookingPayload: serializeForRole(populatedBooking, 'provider'),
+      pushUrl: '/provider/dashboard',
     });
 
     return res.status(201).json({
@@ -611,15 +612,22 @@ const updateBookingStatus = async (req, res) => {
       Cancelled: `${populatedBooking.customer?.name} cancelled the booking: ${booking.cancellationReason}.`,
     };
 
+    const pushTitleMap = {
+      Accepted: `Your request has been accepted by ${populatedBooking.provider?.name}!`,
+      Rejected: `Booking Rejected by ${populatedBooking.provider?.name}`,
+      Completed: `Service Completed — Leave a Review!`,
+    };
+
     await sendNotification({
       io: req.app.get('io'),
       userId: targetUserId,
-      title: `Booking ${status}`,
+      title: pushTitleMap[status] || `Booking ${status}`,
       message: statusMessageMap[status] || `Booking updated to ${status}`,
       type: 'status_update',
       bookingId: booking._id,
       eventName: 'status_update',
       bookingPayload: serializeForRole(populatedBooking, recipientRole),
+      pushUrl: recipientRole === 'customer' ? '/customer/dashboard' : '/provider/dashboard',
     });
 
     return res.status(200).json({
@@ -736,7 +744,7 @@ const getVerifiedProvidersByCategory = async (req, res) => {
     }
 
     const [providersList, servicesList] = await Promise.all([
-      User.find(userFilter).select('-password -govtIdImage -idProofImage'),
+      User.find(userFilter).select('-password -govtIdImage -idProofImage -pushSubscription'),
       Service.find(serviceQuery),
     ]);
 
@@ -823,7 +831,7 @@ const getNearbyProviders = async (req, res) => {
     }
 
     const [nearbyProviders, servicesList] = await Promise.all([
-      User.find(userQuery).select('-password -govtIdImage -idProofImage'),
+      User.find(userQuery).select('-password -govtIdImage -idProofImage -pushSubscription'),
       Service.find(serviceQuery),
     ]);
 
@@ -864,7 +872,7 @@ const getProviderProfile = async (req, res) => {
       _id: req.params.id,
       role: 'provider',
       isVerified: true,
-    }).select('-password -govtIdImage -idProofImage');
+    }).select('-password -govtIdImage -idProofImage -pushSubscription');
 
     if (!provider) {
       return res.status(404).json({ message: 'Verified service provider not found' });
@@ -1224,12 +1232,13 @@ const quickBook = async (req, res) => {
     await sendNotification({
       io: req.app.get('io'),
       userId: provider._id,
-      title: 'New Quick Book Request',
+      title: `New Booking Request for ${resolvedCategory}!`,
       message: `${req.user.name} quick-booked ${resolvedCategory} for ${chosenDateKey} (${chosenSlot}) — Call: ${savedPhone}.`,
       type: 'new_booking',
       bookingId: booking._id,
       eventName: 'new_booking',
       bookingPayload: serializeForRole(populatedBooking, 'provider'),
+      pushUrl: '/provider/dashboard',
     });
 
     return res.status(201).json({

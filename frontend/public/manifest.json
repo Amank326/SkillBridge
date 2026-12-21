@@ -1,0 +1,25 @@
+{
+  "short_name": "SkillBridge",
+  "name": "SkillBridge — Local Service Provider Finder & Booking Platform",
+  "description": "Discover KYC-verified local electricians, plumbers, tutors & home experts with real-time maps, Escrow protection, and live chat.",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#4f46e5",
+  "background_color": "#0f172a"
+}

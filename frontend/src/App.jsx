@@ -3,6 +3,8 @@ import { Toaster } from 'react-hot-toast';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
+import { PwaProvider } from './context/PwaContext';
+import OfflineBanner from './components/atoms/OfflineBanner';
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -41,9 +43,11 @@ export default function App() {
     <ThemeProvider>
       <ErrorBoundary>
         <AuthProvider>
-          <SocketProvider>
-            <BrowserRouter>
-              <Routes>
+          <PwaProvider>
+            <SocketProvider>
+              <BrowserRouter>
+                <OfflineBanner />
+                <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/providers/:id" element={<ProviderProfilePage />} />
                 <Route path="/login" element={<LoginPage />} />
@@ -91,7 +95,8 @@ export default function App() {
               <ThemedToaster />
             </BrowserRouter>
           </SocketProvider>
-        </AuthProvider>
+        </PwaProvider>
+      </AuthProvider>
       </ErrorBoundary>
     </ThemeProvider>
   );

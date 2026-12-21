@@ -15,6 +15,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { getDashboardByRole } from '../ProtectedRoute';
 import ThemeToggle from '../atoms/ThemeToggle';
+import InstallAppButton from '../atoms/InstallAppButton';
 
 export default function Navbar() {
   const { t, i18n } = useTranslation();
@@ -59,6 +60,9 @@ export default function Navbar() {
 
         {/* Desktop Links */}
         <div className="hidden md:flex items-center gap-3">
+          {/* PWA Install Prompt Button */}
+          <InstallAppButton />
+
           {/* Theme Switcher (Always Visible) */}
           <ThemeToggle />
 
@@ -177,6 +181,8 @@ export default function Navbar() {
 
         {/* Mobile Controls */}
         <div className="flex md:hidden items-center gap-2">
+          <InstallAppButton compact />
+
           <ThemeToggle compact />
 
           <button

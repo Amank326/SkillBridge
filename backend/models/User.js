@@ -156,6 +156,10 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    pushSubscription: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
   },
   { timestamps: true }
 );

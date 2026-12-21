@@ -16,6 +16,8 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import ThemeToggle from '../atoms/ThemeToggle';
+import InstallAppButton from '../atoms/InstallAppButton';
+import PushStatusButton from '../atoms/PushStatusButton';
 
 export default function DashboardLayout({
   title,
@@ -164,6 +166,10 @@ export default function DashboardLayout({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* PWA Install & Web Push Controls */}
+            <InstallAppButton compact />
+            <PushStatusButton compact />
+
             {/* Always-Visible Theme Switcher */}
             <ThemeToggle />
 

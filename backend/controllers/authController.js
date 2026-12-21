@@ -43,6 +43,7 @@ const formatUserResponse = (user) => ({
   subscriptionTier: user.subscriptionTier || 'Free',
   averageRating: user.averageRating ?? 0,
   totalReviews: user.totalReviews ?? 0,
+  hasPushSubscription: Boolean(user.pushSubscription?.endpoint),
 });
 
 /**

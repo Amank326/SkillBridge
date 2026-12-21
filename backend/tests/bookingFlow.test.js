@@ -901,4 +901,48 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     assert.equal(filteredRes.data.providers.length, 1);
     assert.equal(filteredRes.data.providers[0].isIdentityVerified, true);
   });
+
+  it('stores and deletes Web Push subscriptions and emits booking/acceptance alerts', async () => {
+    const keyRes = await api('/notifications/vapid-public-key');
+    assert.equal(keyRes.status, 200);
+    assert.equal(typeof keyRes.data.configured, 'boolean');
+
+    // Invalid push subscription rejected with 400
+    const badSub = await api('/notifications/subscribe', {
+      method: 'POST',
+      token: customerToken,
+      body: { endpoint: '' },
+    });
+    assert.equal(badSub.status, 400);
+
+    // Valid PushSubscription stored on User
+    const subRes = await api('/notifications/subscribe', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        subscription: {
+          endpoint: 'https://fcm.googleapis.com/fcm/send/demo-endpoint-123',
+          expirationTime: null,
+          keys: {
+            p256dh: 'BOr7fakeKeyBase64UrlExampleValue123456',
+            auth: 'authSecretExample12',
+          },
+        },
+      },
+    });
+    assert.equal(subRes.status, 200);
+    assert.equal(subRes.data.hasPushSubscription, true);
+
+    const meRes = await api('/auth/me', { token: customerToken });
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.data.user.hasPushSubscription, true);
+
+    // Delete subscription
+    const delSub = await api('/notifications/subscribe', {
+      method: 'DELETE',
+      token: customerToken,
+    });
+    assert.equal(delSub.status, 200);
+    assert.equal(delSub.data.hasPushSubscription, false);
+  });
 });
