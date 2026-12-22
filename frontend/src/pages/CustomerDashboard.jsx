@@ -149,7 +149,7 @@ export default function CustomerDashboard() {
       const [bookingsRes, unreadRes, profileRes] = await Promise.all([
         api.get('/bookings/my-bookings'),
         api.get('/chat/unread-counts').catch(() => ({ data: { unreadByBooking: {} } })),
-        api.get('/auth/profile').catch(() => null),
+        api.get('/auth/me').catch(() => null),
       ]);
       setBookings(bookingsRes.data.bookings || []);
       setUnreadByBooking(unreadRes.data?.unreadByBooking || {});
