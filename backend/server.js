@@ -19,6 +19,7 @@ const chatRoutes = require('./routes/chatRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const Message = require('./models/Message');
 const { authorizeBookingChat } = require('./controllers/chatController');
+const { scanChatMessageForBypass, startFraudGuardWorker } = require('./utils/fraudGuard');
 const {
   getNearbyProviders,
   getProviderProfile,
@@ -160,6 +161,13 @@ io.on('connection', (socket) => {
       const populated = await Message.findById(created._id)
         .populate('senderId', 'name role profileImage')
         .populate('receiverId', 'name role profileImage');
+
+      await scanChatMessageForBypass({
+        messageDoc: created,
+        booking: auth.booking,
+        senderId: socket.user.id,
+        io,
+      });
 
       const roomName = `booking:${auth.booking._id.toString()}`;
       io.to(roomName).emit('receive_message', populated);
@@ -383,6 +391,9 @@ const startServer = async () => {
 
   server.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    if (process.env.NODE_ENV !== 'test') {
+      startFraudGuardWorker({ io, intervalMs: 120000 });
+    }
   });
 };
 

@@ -10,6 +10,7 @@ import {
   BadgeCheck,
   ShieldCheck,
   Upload,
+  Wallet,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -20,6 +21,7 @@ import { PROVIDER_CATEGORY_OPTIONS } from '../constants/categories';
 import Navbar from '../components/organisms/Navbar';
 import FormField from '../components/molecules/FormField';
 import Button from '../components/atoms/Button';
+import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
 
 export default function ProfilePage() {
   const { user, role, updateUser } = useAuth();
@@ -241,6 +243,13 @@ export default function ProfilePage() {
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70">
                     <BadgeCheck className="w-3.5 h-3.5 text-sky-500" />
                     Identity Verified
+                  </span>
+                )}
+                <TrustScoreBadge score={user?.trustScore ?? 80} />
+                {role === 'customer' && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
+                    <Wallet className="w-3.5 h-3.5 text-emerald-600" />
+                    Wallet: ₹{user?.walletBalance ?? 0}
                   </span>
                 )}
               </div>

@@ -156,6 +156,32 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    trustScore: {
+      type: Number,
+      default: 80,
+      min: 0,
+      max: 100,
+    },
+    walletBalance: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    fraudFlagsCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    trustHistory: {
+      type: [
+        {
+          delta: { type: Number, required: true },
+          reason: { type: String, required: true },
+          timestamp: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
     pushSubscription: {
       type: mongoose.Schema.Types.Mixed,
       default: null,

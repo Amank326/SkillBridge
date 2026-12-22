@@ -3,9 +3,15 @@ const Service = require('../models/Service');
 const User = require('../models/User');
 const Review = require('../models/Review');
 const SearchLog = require('../models/SearchLog');
+const Message = require('../models/Message');
 const { getPlatformSettings } = require('../models/PlatformSetting');
 const { calculateDynamicPrice, calculateDistanceKm } = require('../utils/pricing');
 const { sendNotification } = require('../utils/notify');
+const {
+  recalculateUserTrustScore,
+  runFraudScanNow,
+  generateDisputeAiSummary,
+} = require('../utils/fraudGuard');
 const {
   ALLOWED_TIME_SLOTS,
   resolveSmartSearch,
@@ -170,6 +176,8 @@ const enrichAndRankProviders = async ({
         subscriptionTier: prov.subscriptionTier || 'Free',
         averageRating: avgRating,
         totalReviews: prov.totalReviews ?? 0,
+        trustScore: prov.trustScore ?? 80,
+        fraudFlagsCount: prov.fraudFlagsCount ?? 0,
         successScore,
         isTopMatch: false,
         category: svc.category,
@@ -488,10 +496,10 @@ const getMyBookings = async (req, res) => {
         : {};
 
     let query = Booking.find(filter)
-      .populate('customer', 'name email addressText location phone profileImage')
+      .populate('customer', 'name email addressText location phone profileImage trustScore walletBalance')
       .populate(
         'provider',
-        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews trustScore'
       )
       .sort({ createdAt: -1 });
 
@@ -599,6 +607,7 @@ const updateBookingStatus = async (req, res) => {
             message: 'Invalid 4-digit start code. Ask the customer for their start code.',
           });
         }
+        booking.startedAt = new Date();
         historyNote = '4-digit start code verified; service is In Progress';
       } else if (booking.status === 'In Progress' && status === 'Completed') {
         booking.completedAt = new Date();
@@ -627,6 +636,19 @@ const updateBookingStatus = async (req, res) => {
     });
 
     await booking.save();
+
+    if (status === 'Completed') {
+      await Promise.all([
+        recalculateUserTrustScore(booking.customer, 'Completed booking (+3 Trust Score)'),
+        recalculateUserTrustScore(booking.provider, 'Completed job (+3 Trust Score)'),
+      ]);
+      // Trigger background pattern check for 0-minute completions
+      runFraudScanNow({ io: req.app.get('io') }).catch(() => {});
+    } else if (status === 'Cancelled') {
+      await recalculateUserTrustScore(booking.customer, 'Booking cancelled (-5 Trust Score)');
+    } else if (status === 'Rejected') {
+      await recalculateUserTrustScore(booking.provider, 'Booking rejected (-5 Trust Score)');
+    }
 
     const populatedBooking = await Booking.findById(booking._id)
       .populate('customer', 'name email addressText location phone profileImage')
@@ -1394,6 +1416,111 @@ const completeRemoteConsultation = async (req, res) => {
   }
 };
 
+/**
+ * @desc    Customer raises a formal Dispute on an In Progress or Completed job (with AI summary)
+ * @route   POST /api/bookings/dispute/:id
+ * @access  Private (Customer)
+ */
+const disputeBooking = async (req, res) => {
+  try {
+    const reason = String(req.body?.reason || '').trim();
+    const rawPhotos = Array.isArray(req.body?.evidencePhotos)
+      ? req.body.evidencePhotos
+      : [];
+    const evidencePhotos = rawPhotos
+      .filter((p) => typeof p === 'string' && p.trim().length > 0)
+      .slice(0, 4);
+
+    if (reason.length < 5) {
+      return res.status(400).json({
+        message: 'Please describe the issue clearly (minimum 5 characters).',
+      });
+    }
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    if (booking.customer.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the booking customer can raise a dispute' });
+    }
+
+    if (!['In Progress', 'Completed'].includes(booking.status)) {
+      return res.status(400).json({
+        message: `Disputes can only be filed for In Progress or Completed jobs (current status: ${booking.status})`,
+      });
+    }
+
+    if (booking.dispute?.isDisputed && booking.dispute?.status === 'Open') {
+      return res.status(400).json({
+        message: 'An open dispute already exists for this booking.',
+      });
+    }
+
+    const messages = await Message.find({ bookingId: booking._id })
+      .populate('senderId', 'name role')
+      .sort({ timestamp: 1 });
+
+    booking.dispute = {
+      isDisputed: true,
+      status: 'Open',
+      reason,
+      evidencePhotos,
+      raisedAt: new Date(),
+      resolvedAt: null,
+      resolutionNote: '',
+      refundAmount: 0,
+      aiSummary: {},
+    };
+    if (evidencePhotos.length > 0) {
+      booking.jobPhotos = [...(booking.jobPhotos || []), ...evidencePhotos].slice(0, 6);
+    }
+
+    const aiSummary = await generateDisputeAiSummary({
+      booking,
+      messages,
+      evidencePhotos,
+    });
+    booking.dispute.aiSummary = aiSummary;
+
+    booking.statusHistory.push({
+      status: 'Dispute Opened',
+      note: `Customer raised a dispute: ${reason}`,
+      changedBy: 'customer',
+      timestamp: new Date(),
+    });
+    await booking.save();
+
+    const populatedBooking = await Booking.findById(booking._id)
+      .populate('customer', 'name email addressText location phone profileImage trustScore walletBalance')
+      .populate(
+        'provider',
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews trustScore'
+      );
+
+    await sendNotification({
+      io: req.app.get('io'),
+      userId: booking.provider,
+      title: 'Service Dispute Raised by Customer',
+      message: `${req.user.name} disputed ${booking.serviceCategory} job: "${reason}". Admin AI Dispute Center is reviewing it.`,
+      type: 'status_update',
+      bookingId: booking._id,
+      eventName: 'status_update',
+      bookingPayload: serializeForRole(populatedBooking, 'provider'),
+    });
+
+    return res.status(200).json({
+      message: 'Dispute submitted! AI has summarized the chat & photo evidence for the Admin Dispute Center.',
+      booking: serializeForRole(populatedBooking, 'customer'),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to submit dispute',
+    });
+  }
+};
+
 module.exports = {
   ALLOWED_TIME_SLOTS,
   createBooking,
@@ -1404,6 +1531,7 @@ module.exports = {
   releaseEscrow,
   markCashReceived,
   completeRemoteConsultation,
+  disputeBooking,
   getVerifiedProvidersByCategory,
   getNearbyProviders,
   getProviderProfile,

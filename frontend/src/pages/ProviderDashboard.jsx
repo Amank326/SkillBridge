@@ -40,6 +40,7 @@ import StatusTimeline from '../components/molecules/StatusTimeline';
 import TransactionsSection from '../components/organisms/TransactionsSection';
 import ChatWindow from '../components/organisms/ChatWindow';
 import VideoCall from '../components/organisms/VideoCall';
+import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
 import ServerDownFallback from '../components/ServerDownFallback';
 import {
   PROVIDER_CATEGORY_OPTIONS,
@@ -512,6 +513,21 @@ export default function ProviderDashboard() {
       >
         {serverDown && <ServerDownFallback onRetry={loadProviderDashboard} />}
 
+        {/* Provider Trust Score Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-5 py-3 shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <TrustScoreBadge score={user?.trustScore ?? 80} />
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              AI Fraud Guard monitors chat integrity, job completion duration &amp; dispute history.
+            </span>
+          </div>
+          {Number(user?.fraudFlagsCount || 0) > 0 && (
+            <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
+              {user.fraudFlagsCount} active Fraud Guard flag(s)
+            </span>
+          )}
+        </div>
+
         {/* Identity Verification (KYC) Submission Card */}
         {showKyc && !showTransactions && (
           <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
@@ -932,6 +948,9 @@ export default function ProviderDashboard() {
                                   <Video className="w-3 h-3" />
                                   Remote Video
                                 </span>
+                              )}
+                              {req.customer?.trustScore !== undefined && (
+                                <TrustScoreBadge score={req.customer.trustScore} compact />
                               )}
                             </div>
                             <h3 className="font-bold text-slate-900 dark:text-slate-100 mt-2 flex items-center gap-1.5">

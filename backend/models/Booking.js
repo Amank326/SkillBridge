@@ -149,9 +149,40 @@ const bookingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    startedAt: {
+      type: Date,
+      default: null,
+    },
     completedAt: {
       type: Date,
       default: null,
+    },
+    jobPhotos: {
+      type: [String],
+      default: [],
+    },
+    dispute: {
+      isDisputed: { type: Boolean, default: false, index: true },
+      status: {
+        type: String,
+        enum: ['None', 'Open', 'Resolved_Customer', 'Resolved_Provider', 'Dismissed'],
+        default: 'None',
+        index: true,
+      },
+      reason: { type: String, trim: true, default: '' },
+      evidencePhotos: { type: [String], default: [] },
+      raisedAt: { type: Date, default: null },
+      resolvedAt: { type: Date, default: null },
+      resolutionNote: { type: String, trim: true, default: '' },
+      refundAmount: { type: Number, default: 0, min: 0 },
+      aiSummary: {
+        summary: { type: String, default: '' },
+        recommendedOutcome: { type: String, default: '' },
+        confidence: { type: String, default: '' },
+        keyFindings: { type: [String], default: [] },
+        provider: { type: String, default: '' },
+        generatedAt: { type: Date, default: null },
+      },
     },
   },
   { timestamps: true }

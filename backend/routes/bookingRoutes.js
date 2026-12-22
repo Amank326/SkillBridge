@@ -8,6 +8,7 @@ const {
   releaseEscrow,
   markCashReceived,
   completeRemoteConsultation,
+  disputeBooking,
   getVerifiedProvidersByCategory,
   getNearbyProviders,
   getProviderProfile,
@@ -60,6 +61,12 @@ router.post(
   protect,
   roleCheck('customer', 'provider'),
   completeRemoteConsultation
+);
+router.post(
+  '/dispute/:id',
+  protect,
+  roleCheck('customer'),
+  disputeBooking
 );
 
 module.exports = router;

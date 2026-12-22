@@ -1,9 +1,14 @@
 const User = require('../models/User');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
+const FraudAlert = require('../models/FraudAlert');
 const SearchLog = require('../models/SearchLog');
 const { getPlatformSettings } = require('../models/PlatformSetting');
 const { sendNotification } = require('../utils/notify');
+const {
+  runFraudScanNow,
+  recalculateUserTrustScore,
+} = require('../utils/fraudGuard');
 
 const getAdminOverview = async (req, res) => {
   try {
@@ -26,6 +31,8 @@ const getAdminOverview = async (req, res) => {
       usersList,
       bookingsList,
       demandStats,
+      disputesList,
+      fraudAlertsList,
     ] = await Promise.all([
       getPlatformSettings(),
       User.countDocuments({ role: { $ne: 'admin' } }),
@@ -46,8 +53,8 @@ const getAdminOverview = async (req, res) => {
         .sort({ createdAt: -1 }),
       Booking.find(bookingFilter)
         .select('-startCode')
-        .populate('customer', 'name email')
-        .populate('provider', 'name email isVerified isIdentityVerified kycStatus')
+        .populate('customer', 'name email trustScore walletBalance')
+        .populate('provider', 'name email isVerified isIdentityVerified kycStatus trustScore')
         .sort({ createdAt: -1 }),
       SearchLog.aggregate([
         { $match: { createdAt: { $gte: sevenDaysAgo } } },
@@ -55,6 +62,15 @@ const getAdminOverview = async (req, res) => {
         { $sort: { searches: -1 } },
         { $limit: 5 },
       ]),
+      Booking.find({ 'dispute.isDisputed': true })
+        .select('-startCode')
+        .populate('customer', 'name email trustScore walletBalance')
+        .populate('provider', 'name email trustScore isIdentityVerified')
+        .sort({ 'dispute.raisedAt': -1, updatedAt: -1 }),
+      FraudAlert.find({})
+        .populate('customer', 'name email role trustScore fraudFlagsCount')
+        .populate('provider', 'name email role trustScore fraudFlagsCount')
+        .sort({ createdAt: -1 }),
     ]);
 
     const breakdown = demandStats.map((item) => ({
@@ -78,6 +94,8 @@ const getAdminOverview = async (req, res) => {
         verifiedProviders,
         pendingVerifications,
         totalBookings,
+        openDisputes: disputesList.filter((d) => d.dispute?.status === 'Open').length,
+        openFraudAlerts: fraudAlertsList.filter((a) => a.status === 'Open').length,
       },
       requireKycForServices: Boolean(settings.requireKycForServices),
       risingDemand,
@@ -85,6 +103,8 @@ const getAdminOverview = async (req, res) => {
       pendingIdentityProviders: pendingIdentityList,
       users: usersList,
       bookings: bookingsList,
+      disputes: disputesList,
+      fraudAlerts: fraudAlertsList,
     });
   } catch (error) {
     return res.status(500).json({
@@ -283,6 +303,233 @@ const deleteUser = async (req, res) => {
   }
 };
 
+/**
+ * @desc    Resolve a disputed booking (Customer favor auto-refunds Escrow to Customer Wallet)
+ * @route   PUT /api/admin/disputes/resolve/:id
+ * @access  Private (Admin)
+ */
+const resolveDispute = async (req, res) => {
+  try {
+    const { decision, resolutionNote = '' } = req.body;
+    if (!['Customer', 'Provider', 'Dismiss'].includes(decision)) {
+      return res.status(400).json({
+        message: 'Decision must be "Customer", "Provider", or "Dismiss"',
+      });
+    }
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking || !booking.dispute?.isDisputed) {
+      return res.status(404).json({ message: 'Disputed booking not found' });
+    }
+
+    if (booking.dispute.status !== 'Open') {
+      return res.status(400).json({
+        message: `This dispute is already resolved (${booking.dispute.status})`,
+      });
+    }
+
+    const cleanNote = String(resolutionNote || '').trim();
+    const resolvedStatusMap = {
+      Customer: 'Resolved_Customer',
+      Provider: 'Resolved_Provider',
+      Dismiss: 'Dismissed',
+    };
+    booking.dispute.status = resolvedStatusMap[decision];
+    booking.dispute.resolvedAt = new Date();
+    booking.dispute.resolutionNote =
+      cleanNote ||
+      (decision === 'Customer'
+        ? 'Settled in favor of Customer; Escrow refunded to Customer Wallet.'
+        : decision === 'Provider'
+        ? 'Settled in favor of Provider; payment cleared.'
+        : 'Dispute dismissed after review.');
+
+    let refundedAmount = 0;
+    let updatedCustomerWallet = null;
+
+    if (decision === 'Customer') {
+      // Automated Escrow Refund to Customer's SkillBridge Wallet
+      if (booking.paymentStatus !== 'Refunded' && Number(booking.totalPrice || 0) > 0) {
+        refundedAmount = Number(booking.totalPrice);
+        booking.paymentStatus = 'Refunded';
+        booking.isPaid = false;
+        booking.dispute.refundAmount = refundedAmount;
+
+        const customer = await User.findById(booking.customer);
+        if (customer) {
+          customer.walletBalance = Number(customer.walletBalance || 0) + refundedAmount;
+          await customer.save();
+          updatedCustomerWallet = customer.walletBalance;
+        }
+      }
+
+      booking.statusHistory.push({
+        status: 'Dispute Refunded',
+        note: `Admin settled in favor of customer; ₹${refundedAmount} refunded to customer wallet.`,
+        changedBy: 'admin',
+        timestamp: new Date(),
+      });
+    } else if (decision === 'Provider') {
+      if (booking.paymentStatus === 'Held_in_Escrow') {
+        booking.paymentStatus = 'Released';
+        booking.isPaid = true;
+      }
+      booking.statusHistory.push({
+        status: 'Dispute Closed (Provider)',
+        note: booking.dispute.resolutionNote,
+        changedBy: 'admin',
+        timestamp: new Date(),
+      });
+    } else {
+      booking.statusHistory.push({
+        status: 'Dispute Dismissed',
+        note: booking.dispute.resolutionNote,
+        changedBy: 'admin',
+        timestamp: new Date(),
+      });
+    }
+
+    await booking.save();
+
+    if (decision === 'Customer') {
+      await recalculateUserTrustScore(
+        booking.provider,
+        'Dispute resolved in customer favor (-10 Trust Score)',
+        -10
+      );
+      await recalculateUserTrustScore(booking.customer);
+    } else if (decision === 'Provider') {
+      await recalculateUserTrustScore(
+        booking.customer,
+        'Dispute resolved against customer (-10 Trust Score)',
+        -10
+      );
+      await recalculateUserTrustScore(booking.provider);
+    }
+
+    const populated = await Booking.findById(booking._id)
+      .select('-startCode')
+      .populate('customer', 'name email trustScore walletBalance')
+      .populate('provider', 'name email trustScore isIdentityVerified');
+
+    const io = req.app.get('io');
+    await Promise.all([
+      sendNotification({
+        io,
+        userId: booking.customer,
+        title:
+          decision === 'Customer'
+            ? `Dispute Refund Credited: ₹${refundedAmount}`
+            : 'Dispute Update from Admin',
+        message:
+          decision === 'Customer'
+            ? `Admin settled your dispute in your favor! ₹${refundedAmount} was refunded to your SkillBridge Wallet.`
+            : `Your dispute on ${booking.serviceCategory} was updated: ${booking.dispute.resolutionNote}`,
+        type: 'status_update',
+        bookingId: booking._id,
+        eventName: 'status_update',
+        bookingPayload: populated,
+      }),
+      sendNotification({
+        io,
+        userId: booking.provider,
+        title: 'Dispute Resolution Update',
+        message: `Admin settled dispute for ${booking.serviceCategory}: ${booking.dispute.resolutionNote}`,
+        type: 'status_update',
+        bookingId: booking._id,
+        eventName: 'status_update',
+        bookingPayload: populated,
+      }),
+    ]);
+
+    return res.status(200).json({
+      message:
+        decision === 'Customer'
+          ? `Dispute settled for Customer. ₹${refundedAmount} automatically refunded to wallet!`
+          : `Dispute marked as ${booking.dispute.status}.`,
+      refundAmount: refundedAmount,
+      customerWalletBalance: updatedCustomerWallet,
+      booking: populated,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to resolve dispute',
+    });
+  }
+};
+
+/**
+ * @desc    Run AI Fraud Guard frequency & chat-bypass pattern scan on demand
+ * @route   POST /api/admin/fraud-scan
+ * @access  Private (Admin)
+ */
+const triggerFraudScan = async (req, res) => {
+  try {
+    const scanResult = await runFraudScanNow({ io: req.app.get('io') });
+    const fraudAlerts = await FraudAlert.find({})
+      .populate('customer', 'name email role trustScore fraudFlagsCount')
+      .populate('provider', 'name email role trustScore fraudFlagsCount')
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      message: `Fraud Guard scan complete (${scanResult.scannedBookings} bookings, ${scanResult.scannedMessages} chat messages checked).`,
+      scanResult,
+      fraudAlerts,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to execute AI Fraud Guard scan',
+    });
+  }
+};
+
+/**
+ * @desc    Review or Dismiss a FraudAlert and recalculate Trust Scores
+ * @route   PUT /api/admin/fraud-alerts/:id
+ * @access  Private (Admin)
+ */
+const updateFraudAlertStatus = async (req, res) => {
+  try {
+    const { status, adminNote = '' } = req.body;
+    if (!['Open', 'Reviewed', 'Dismissed'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid alert status' });
+    }
+
+    const alert = await FraudAlert.findById(req.params.id);
+    if (!alert) {
+      return res.status(404).json({ message: 'Fraud alert not found' });
+    }
+
+    alert.status = status;
+    if (adminNote) alert.adminNote = String(adminNote).trim();
+    await alert.save();
+
+    await Promise.all([
+      recalculateUserTrustScore(
+        alert.customer,
+        status === 'Dismissed' ? 'Fraud alert dismissed by Admin' : null
+      ),
+      recalculateUserTrustScore(
+        alert.provider,
+        status === 'Dismissed' ? 'Fraud alert dismissed by Admin' : null
+      ),
+    ]);
+
+    const populated = await FraudAlert.findById(alert._id)
+      .populate('customer', 'name email role trustScore fraudFlagsCount')
+      .populate('provider', 'name email role trustScore fraudFlagsCount');
+
+    return res.status(200).json({
+      message: `Fraud alert marked as ${status}.`,
+      alert: populated,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to update fraud alert',
+    });
+  }
+};
+
 module.exports = {
   getAdminOverview,
   approveProvider,
@@ -290,4 +537,7 @@ module.exports = {
   rejectIdentity,
   toggleKycGuardrail,
   deleteUser,
+  resolveDispute,
+  triggerFraudScan,
+  updateFraudAlertStatus,
 };

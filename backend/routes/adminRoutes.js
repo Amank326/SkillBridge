@@ -6,6 +6,9 @@ const {
   rejectIdentity,
   toggleKycGuardrail,
   deleteUser,
+  resolveDispute,
+  triggerFraudScan,
+  updateFraudAlertStatus,
 } = require('../controllers/adminController');
 const { protect } = require('../middleware/authMiddleware');
 const { roleCheck } = require('../middleware/roleCheck');
@@ -20,6 +23,9 @@ router.put('/approve-identity/:id', approveIdentity);
 router.put('/kyc/approve/:id', approveIdentity);
 router.put('/kyc/reject/:id', rejectIdentity);
 router.put('/kyc-guardrail', toggleKycGuardrail);
+router.put('/disputes/resolve/:id', resolveDispute);
+router.post('/fraud-scan', triggerFraudScan);
+router.put('/fraud-alerts/:id', updateFraudAlertStatus);
 router.delete('/users/:id', deleteUser);
 
 module.exports = router;

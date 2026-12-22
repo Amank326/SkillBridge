@@ -1,5 +1,6 @@
 const Booking = require('../models/Booking');
 const Message = require('../models/Message');
+const { scanChatMessageForBypass } = require('../utils/fraudGuard');
 
 const ACTIVE_CHAT_STATUSES = ['Accepted', 'In Progress'];
 const HISTORY_CHAT_STATUSES = ['Completed', 'Cancelled', 'Rejected'];
@@ -156,6 +157,13 @@ const postChatMessage = async (req, res) => {
       .populate('receiverId', 'name role profileImage');
 
     const io = req.app.get('io');
+    const fraudAlert = await scanChatMessageForBypass({
+      messageDoc: created,
+      booking: auth.booking,
+      senderId: req.user._id,
+      io,
+    });
+
     if (io) {
       const roomName = `booking:${auth.booking._id.toString()}`;
       io.to(roomName).emit('receive_message', populated);
@@ -164,7 +172,11 @@ const postChatMessage = async (req, res) => {
         .emit('receive_message', populated);
     }
 
-    return res.status(201).json({ message: populated });
+    return res.status(201).json({
+      message: populated,
+      fraudFlagged: Boolean(fraudAlert),
+      fraudAlertType: fraudAlert?.type || null,
+    });
   } catch (error) {
     return res.status(500).json({
       message: error.message || 'Failed to send message',

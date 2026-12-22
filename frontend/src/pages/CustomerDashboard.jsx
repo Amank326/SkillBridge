@@ -28,6 +28,7 @@ import {
   Video,
   Mic,
   Volume2,
+  ShieldAlert,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -44,6 +45,8 @@ import ChatWindow from '../components/organisms/ChatWindow';
 import AiSmartCheck from '../components/organisms/AiSmartCheck';
 import VideoCall from '../components/organisms/VideoCall';
 import VoiceAssistantModal from '../components/organisms/VoiceAssistantModal';
+import DisputeModal from '../components/organisms/DisputeModal';
+import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
 import ServerDownFallback from '../components/ServerDownFallback';
 import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import {
@@ -60,7 +63,7 @@ import {
 
 export default function CustomerDashboard() {
   const { t } = useTranslation();
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const { socket } = useSocket();
 
   const initialCoords = user?.location?.coordinates || [81.3414, 21.22636];
@@ -96,6 +99,7 @@ export default function CustomerDashboard() {
   const [cancelling, setCancelling] = useState(false);
   const [chatTarget, setChatTarget] = useState(null);
   const [videoCallTarget, setVideoCallTarget] = useState(null);
+  const [disputeTarget, setDisputeTarget] = useState(null);
   const [unreadByBooking, setUnreadByBooking] = useState({});
 
   const fetchProviders = useCallback(async () => {
@@ -142,12 +146,16 @@ export default function CustomerDashboard() {
   const fetchMyBookings = useCallback(async () => {
     setLoadingBookings(true);
     try {
-      const [bookingsRes, unreadRes] = await Promise.all([
+      const [bookingsRes, unreadRes, profileRes] = await Promise.all([
         api.get('/bookings/my-bookings'),
         api.get('/chat/unread-counts').catch(() => ({ data: { unreadByBooking: {} } })),
+        api.get('/auth/profile').catch(() => null),
       ]);
       setBookings(bookingsRes.data.bookings || []);
       setUnreadByBooking(unreadRes.data?.unreadByBooking || {});
+      if (profileRes?.data?.user && updateUser) {
+        updateUser(profileRes.data.user);
+      }
     } catch (err) {
       if (isBackendUnavailableError(err)) {
         setServerDown(true);
@@ -157,7 +165,7 @@ export default function CustomerDashboard() {
     } finally {
       setLoadingBookings(false);
     }
-  }, []);
+  }, [updateUser]);
 
   useEffect(() => {
     const timer = setTimeout(fetchProviders, 200);
@@ -366,6 +374,23 @@ export default function CustomerDashboard() {
             {error}
           </div>
         )}
+
+        {/* Account Trust & SkillBridge Wallet Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-5 py-3.5 shadow-sm">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <TrustScoreBadge score={user?.trustScore ?? 80} />
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              Completed jobs boost your Trust Score; Fraud Guard monitors bookings &amp; chats.
+            </span>
+          </div>
+          <div
+            data-testid="customer-wallet-pill"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 text-xs font-bold"
+          >
+            <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Wallet Balance: ₹{user?.walletBalance ?? 0}</span>
+          </div>
+        </div>
 
         {/* Section 0: AI Photo Diagnosis Hub ("AI Smart Check") */}
         {showAiCheck && !showTransactions && (
@@ -620,6 +645,7 @@ export default function CustomerDashboard() {
                               {t('identityVerified')}
                             </span>
                           )}
+                          <TrustScoreBadge score={provider.trustScore ?? 80} compact />
                         </div>
 
                         <div className="flex items-start justify-between gap-3">
@@ -843,6 +869,35 @@ export default function CustomerDashboard() {
                             <strong>Cancellation Reason:</strong> {booking.cancellationReason}
                           </p>
                         )}
+
+                        {booking.dispute?.isDisputed && (
+                          <div
+                            data-testid="booking-dispute-status"
+                            className="text-xs bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 rounded-xl px-3.5 py-2.5 space-y-1"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 font-bold">
+                              <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
+                              <span>
+                                Dispute Status:{' '}
+                                {booking.dispute.status === 'Open'
+                                  ? 'Under AI & Admin Review'
+                                  : booking.dispute.status === 'Resolved_Customer'
+                                  ? `Resolved in Your Favor (₹${booking.dispute.refundAmount || booking.totalPrice} Refunded to Wallet)`
+                                  : booking.dispute.status.replace(/_/g, ' ')}
+                              </span>
+                            </div>
+                            {booking.dispute.aiSummary?.summary && (
+                              <p className="text-[11px] opacity-90">
+                                <strong>AI Case Summary:</strong> {booking.dispute.aiSummary.summary}
+                              </p>
+                            )}
+                            {booking.dispute.resolutionNote && (
+                              <p className="text-[11px] font-semibold">
+                                <strong>Admin Decision:</strong> {booking.dispute.resolutionNote}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Action Buttons */}
@@ -888,6 +943,19 @@ export default function CustomerDashboard() {
                             Rated
                           </span>
                         )}
+
+                        {['In Progress', 'Completed'].includes(booking.status) &&
+                          !booking.dispute?.isDisputed && (
+                            <button
+                              type="button"
+                              data-testid="dispute-job-btn"
+                              onClick={() => setDisputeTarget(booking)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/70 rounded-xl transition"
+                            >
+                              <ShieldAlert className="w-3.5 h-3.5" />
+                              Dispute Job
+                            </button>
+                          )}
 
                         {(booking.serviceType === 'Remote Support' ||
                           booking.serviceCategory === 'Remote Support') &&
@@ -997,6 +1065,17 @@ export default function CustomerDashboard() {
         onClose={() => setVideoCallTarget(null)}
         booking={videoCallTarget}
         onConsultationCompleted={(updatedBooking) => {
+          setBookings((prev) =>
+            prev.map((b) => (b._id === updatedBooking._id ? updatedBooking : b))
+          );
+        }}
+      />
+
+      <DisputeModal
+        isOpen={Boolean(disputeTarget)}
+        onClose={() => setDisputeTarget(null)}
+        booking={disputeTarget}
+        onDisputeSubmitted={(updatedBooking) => {
           setBookings((prev) =>
             prev.map((b) => (b._id === updatedBooking._id ? updatedBooking : b))
           );

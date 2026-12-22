@@ -1202,4 +1202,141 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
 
     resetCommandParser();
   });
+
+  it('detects Platform Bypass & 0-min Review Farming, updates Trust Score, summarizes Disputes, and auto-refunds Escrow to Wallet', async () => {
+    const Booking = require('../models/Booking');
+    const User = require('../models/User');
+
+    // 1. Create an Accepted booking and exchange a Platform Bypass Attempt chat message
+    const dateKey = new Date(Date.now() + 9 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const bookRes = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: dateKey,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Sector 4, Bhilai',
+        problemDescription: 'MCB keeps tripping every hour',
+        paymentMethod: 'Online',
+      },
+    });
+    assert.equal(bookRes.status, 201);
+    const bookingId = bookRes.data.booking._id;
+
+    const acceptRes = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Accepted' },
+    });
+    assert.equal(acceptRes.status, 200);
+
+    // Fetch customer startCode and move to In Progress so job can be disputed
+    const custList = await api('/bookings/my-bookings', { token: customerToken });
+    const targetBooking = custList.data.bookings.find((b) => b._id === bookingId);
+    const customerId = targetBooking.customer?._id || targetBooking.customer;
+    const inProgRes = await api(`/bookings/update-status/${bookingId}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'In Progress', startCode: targetBooking.startCode },
+    });
+    assert.equal(inProgRes.status, 200);
+
+    const bypassMsg = await api(`/chat/${bookingId}`, {
+      method: 'POST',
+      token: providerToken,
+      body: {
+        message: 'Bro WhatsApp me and take my Google Pay number to pay me outside app',
+      },
+    });
+    assert.equal(bypassMsg.status, 201);
+    assert.equal(bypassMsg.data.fraudFlagged, true);
+    assert.equal(bypassMsg.data.fraudAlertType, 'Platform Bypass Attempt');
+
+    // 2. Seed two 0-minute Completed bookings between customer & provider to trigger Review Farming scan
+    const nowTs = new Date();
+    await Booking.create([
+      {
+        customer: customerId,
+        provider: providerId,
+        serviceCategory: 'Electrician',
+        status: 'Completed',
+        paymentMethod: 'Online',
+        paymentStatus: 'Released',
+        isPaid: true,
+        date: nowTs,
+        bookingDateKey: '2026-12-01',
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Demo 1',
+        problemDescription: 'Zero minute test booking 1',
+        totalPrice: 299,
+        startedAt: nowTs,
+        completedAt: new Date(nowTs.getTime() + 10 * 1000),
+      },
+      {
+        customer: customerId,
+        provider: providerId,
+        serviceCategory: 'Electrician',
+        status: 'Completed',
+        paymentMethod: 'Online',
+        paymentStatus: 'Released',
+        isPaid: true,
+        date: nowTs,
+        bookingDateKey: '2026-12-02',
+        timeSlot: '11:00 AM - 01:00 PM',
+        address: 'Demo 2',
+        problemDescription: 'Zero minute test booking 2',
+        totalPrice: 299,
+        startedAt: nowTs,
+        completedAt: new Date(nowTs.getTime() + 15 * 1000),
+      },
+    ]);
+
+    const scanRes = await api('/admin/fraud-scan', {
+      method: 'POST',
+      token: adminToken,
+    });
+    assert.equal(scanRes.status, 200);
+    assert.ok(scanRes.data.fraudAlerts.some((a) => a.type === 'Platform Bypass Attempt'));
+    assert.ok(scanRes.data.fraudAlerts.some((a) => a.type === 'Review Farming'));
+
+    const penalizedProvider = await User.findById(providerId);
+    assert.ok(penalizedProvider.trustScore < 80);
+
+    // 3. Customer clicks "Dispute Job" with reason & evidence photo -> AI generates case summary
+    const disputeRes = await api(`/bookings/dispute/${bookingId}`, {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        reason: 'Provider asked to pay outside and left MCB incomplete.',
+        evidencePhotos: ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII='],
+      },
+    });
+    assert.equal(disputeRes.status, 200);
+    assert.equal(disputeRes.data.booking.dispute.isDisputed, true);
+    assert.equal(disputeRes.data.booking.dispute.status, 'Open');
+    assert.ok(disputeRes.data.booking.dispute.aiSummary.summary.length > 20);
+    assert.equal(disputeRes.data.booking.dispute.aiSummary.recommendedOutcome, 'Resolved_Customer');
+
+    // 4. Admin settles dispute in favor of Customer -> Escrow auto-refunded to Customer Wallet
+    const customerBefore = await User.findById(customerId);
+    const walletBefore = Number(customerBefore.walletBalance || 0);
+
+    const resolveRes = await api(`/admin/disputes/resolve/${bookingId}`, {
+      method: 'PUT',
+      token: adminToken,
+      body: {
+        decision: 'Customer',
+        resolutionNote: 'Confirmed bypass solicitation and incomplete job photos.',
+      },
+    });
+    assert.equal(resolveRes.status, 200);
+    assert.equal(resolveRes.data.booking.dispute.status, 'Resolved_Customer');
+    assert.equal(resolveRes.data.booking.paymentStatus, 'Refunded');
+    assert.equal(
+      resolveRes.data.customerWalletBalance,
+      walletBefore + targetBooking.totalPrice
+    );
+  });
 });

@@ -43,6 +43,10 @@ const formatUserResponse = (user) => ({
   subscriptionTier: user.subscriptionTier || 'Free',
   averageRating: user.averageRating ?? 0,
   totalReviews: user.totalReviews ?? 0,
+  trustScore: user.trustScore ?? 80,
+  walletBalance: user.walletBalance ?? 0,
+  fraudFlagsCount: user.fraudFlagsCount ?? 0,
+  trustHistory: Array.isArray(user.trustHistory) ? user.trustHistory.slice(-10) : [],
   hasPushSubscription: Boolean(user.pushSubscription?.endpoint),
 });
 
