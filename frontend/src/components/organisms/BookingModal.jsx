@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Calendar, Clock, MapPin, FileText, ShieldCheck, Zap, Banknote, CreditCard } from 'lucide-react';
+import { X, Calendar, Clock, MapPin, FileText, ShieldCheck, Zap, Banknote, CreditCard, Video, Home } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/axios';
 import Button from '../atoms/Button';
@@ -29,6 +29,8 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
   const [address, setAddress] = useState(user?.addressText || '');
   const [problemDescription, setProblemDescription] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('Online');
+  const [serviceType, setServiceType] = useState('Physical');
+  const [billingMode, setBillingMode] = useState('Fixed');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -36,13 +38,27 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
     if (!effectiveSlots.includes(timeSlot)) {
       setTimeSlot(effectiveSlots[0]);
     }
+    const cat = selectedService?.category || provider?.category;
+    if (cat === 'Remote Support') {
+      setServiceType('Remote Support');
+    } else {
+      setServiceType('Physical');
+    }
   }, [provider?._id, selectedService?._id]);
 
   if (!isOpen || !provider) return null;
 
   const activeCategory = selectedService?.category || provider.category;
   const activePrice = selectedService?.price ?? provider.price ?? 499;
-  const surgeInfo = calculateSurgePreview(activePrice, timeSlot);
+  const isRemote = serviceType === 'Remote Support' || activeCategory === 'Remote Support';
+  const remoteBasePrice =
+    activeCategory === 'Remote Support'
+      ? activePrice
+      : Math.max(149, Math.round(activePrice * 0.45));
+  const ratePerMin = Math.max(10, Math.round(remoteBasePrice / 15));
+  const surgeInfo = isRemote
+    ? { basePrice: remoteBasePrice, finalPrice: remoteBasePrice, isSurge: false, surgeLabel: '' }
+    : calculateSurgePreview(activePrice, timeSlot);
   const startHour = selectedService?.availabilityStartHour ?? provider.availabilityStartHour ?? 9;
   const endHour = selectedService?.availabilityEndHour ?? provider.availabilityEndHour ?? 18;
 
@@ -55,7 +71,9 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
       return;
     }
 
-    if (!address.trim() || address.trim().length < 5) {
+    const finalAddress = isRemote && !address.trim() ? 'Remote Video Consultation' : address.trim();
+
+    if (!finalAddress || finalAddress.length < 5) {
       setError('Please enter a complete service address (at least 5 characters).');
       return;
     }
@@ -70,9 +88,11 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
       const { data } = await api.post('/bookings/book', {
         providerId: provider._id,
         serviceCategory: activeCategory,
+        serviceType: isRemote ? 'Remote Support' : 'Physical',
+        billingMode: isRemote ? billingMode : 'Fixed',
         date,
         timeSlot,
-        address: address.trim(),
+        address: finalAddress,
         problemDescription: problemDescription.trim(),
         paymentMethod,
         customerCoordinates: user?.location?.coordinates || [81.3414, 21.22636],
@@ -127,10 +147,18 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
               </div>
               <div className="text-right">
                 <span className="text-xl font-bold text-indigo-700 dark:text-indigo-300">
-                  ₹{surgeInfo.finalPrice}
+                  {isRemote && billingMode === 'Per_Minute'
+                    ? `₹${ratePerMin}/min`
+                    : `₹${surgeInfo.finalPrice}`}
                 </span>
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                  {surgeInfo.isSurge ? `Base ₹${surgeInfo.basePrice} + 20%` : 'per visit'}
+                  {isRemote
+                    ? billingMode === 'Per_Minute'
+                      ? 'WebRTC Pay-Per-Minute'
+                      : 'Remote Fixed Consultation'
+                    : surgeInfo.isSurge
+                    ? `Base ₹${surgeInfo.basePrice} + 20%`
+                    : 'per visit'}
                 </span>
               </div>
             </div>
@@ -151,6 +179,78 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
               <div className="flex items-center gap-1.5 text-[11px] text-orange-800 dark:text-orange-300 font-medium">
                 <Banknote className="w-3.5 h-3.5 shrink-0" />
                 You will pay the professional directly after service completion.
+              </div>
+            )}
+          </div>
+
+          {/* Service Delivery Mode: Physical vs Remote Support Video Call */}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+              Service Mode:
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setServiceType('Physical')}
+                disabled={activeCategory === 'Remote Support'}
+                className={`flex items-center gap-2 p-3 rounded-xl border text-left transition ${
+                  !isRemote
+                    ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                } disabled:opacity-50`}
+              >
+                <Home className="w-4 h-4 shrink-0" />
+                <div>
+                  <p className="text-xs font-bold">Physical Visit</p>
+                  <p className="text-[11px] opacity-80">₹{activePrice}/visit</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setServiceType('Remote Support');
+                  if (!address.trim()) setAddress('Remote Video Consultation');
+                }}
+                data-testid="remote-support-mode-btn"
+                className={`flex items-center gap-2 p-3 rounded-xl border text-left transition ${
+                  isRemote
+                    ? 'border-purple-600 bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <Video className="w-4 h-4 shrink-0" />
+                <div>
+                  <p className="text-xs font-bold">Remote Support</p>
+                  <p className="text-[11px] opacity-80">₹{remoteBasePrice} (Save 55%)</p>
+                </div>
+              </button>
+            </div>
+
+            {isRemote && (
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBillingMode('Fixed')}
+                  className={`px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                    billingMode === 'Fixed'
+                      ? 'border-purple-600 bg-purple-600 text-white'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Fixed Fee (₹{remoteBasePrice})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillingMode('Per_Minute')}
+                  className={`px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                    billingMode === 'Per_Minute'
+                      ? 'border-purple-600 bg-purple-600 text-white'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Pay Per Min (₹{ratePerMin}/min)
+                </button>
               </div>
             )}
           </div>

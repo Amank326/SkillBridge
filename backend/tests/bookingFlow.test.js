@@ -1033,4 +1033,110 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     if (prevOpenAi) process.env.OPENAI_API_KEY = prevOpenAi;
     if (prevGemini) process.env.GEMINI_API_KEY = prevGemini;
   });
+
+  it('supports Remote Support booking, WebRTC Socket.io signaling, and pay-per-minute consultation billing', async () => {
+    const { io: ioClient } = require('../../frontend/node_modules/socket.io-client');
+    const socketBaseUrl = baseUrl.replace(/\/api$/, '');
+    const dateKey = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    // 1. Customer books Remote Support with Per_Minute billing
+    const remoteRes = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        serviceType: 'Remote Support',
+        billingMode: 'Per_Minute',
+        date: dateKey,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Remote Video Consultation',
+        problemDescription: 'Check inverter fuse blinking via live video call.',
+        paymentMethod: 'Online',
+      },
+    });
+    assert.equal(remoteRes.status, 201);
+    const remoteBooking = remoteRes.data.booking;
+    assert.equal(remoteBooking.serviceType, 'Remote Support');
+    assert.equal(remoteBooking.billingMode, 'Per_Minute');
+    assert.ok(remoteBooking.ratePerMinute >= 10);
+
+    // 2. Provider accepts booking
+    const accRes = await api(`/bookings/update-status/${remoteBooking._id}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Accepted' },
+    });
+    assert.equal(accRes.status, 200);
+
+    // 3. Customer & Provider join WebRTC meeting room via Socket.io and exchange Offer/Answer/ICE
+    const custSocket = ioClient(socketBaseUrl, {
+      auth: { token: customerToken },
+      transports: ['websocket'],
+    });
+    const provSocket = ioClient(socketBaseUrl, {
+      auth: { token: providerToken },
+      transports: ['websocket'],
+    });
+
+    await Promise.all([
+      new Promise((res) => custSocket.once('connect', res)),
+      new Promise((res) => provSocket.once('connect', res)),
+    ]);
+
+    const offerPromise = new Promise((res) => custSocket.once('webrtc:offer', res));
+    const answerPromise = new Promise((res) => provSocket.once('webrtc:answer', res));
+    const icePromise = new Promise((res) => custSocket.once('webrtc:ice_candidate', res));
+
+    await new Promise((res) => {
+      custSocket.emit('join_video_call', { bookingId: remoteBooking._id }, (ack) => {
+        assert.equal(ack.ok, true);
+        res();
+      });
+    });
+
+    await new Promise((res) => {
+      provSocket.emit('join_video_call', { bookingId: remoteBooking._id }, (ack) => {
+        assert.equal(ack.ok, true);
+        res();
+      });
+    });
+
+    provSocket.emit('webrtc:offer', {
+      bookingId: remoteBooking._id,
+      offer: { type: 'offer', sdp: 'v=0-fake-offer-sdp' },
+    });
+    const receivedOffer = await offerPromise;
+    assert.equal(receivedOffer.offer.type, 'offer');
+
+    custSocket.emit('webrtc:answer', {
+      bookingId: remoteBooking._id,
+      answer: { type: 'answer', sdp: 'v=0-fake-answer-sdp' },
+    });
+    const receivedAnswer = await answerPromise;
+    assert.equal(receivedAnswer.answer.type, 'answer');
+
+    provSocket.emit('webrtc:ice_candidate', {
+      bookingId: remoteBooking._id,
+      candidate: { candidate: 'candidate:1 1 udp 2122260223 127.0.0.1 54321 typ host' },
+    });
+    const receivedIce = await icePromise;
+    assert.ok(receivedIce.candidate.candidate.includes('127.0.0.1'));
+
+    custSocket.disconnect();
+    provSocket.disconnect();
+
+    // 4. Finalize consultation with 185s (4 billed minutes) -> auto-completes & bills Per_Minute
+    const billRes = await api(`/bookings/complete-consultation/${remoteBooking._id}`, {
+      method: 'POST',
+      token: customerToken,
+      body: { durationSeconds: 185 },
+    });
+    assert.equal(billRes.status, 200);
+    assert.equal(billRes.data.booking.status, 'Completed');
+    assert.equal(billRes.data.booking.callDurationSeconds, 185);
+    assert.equal(billRes.data.booking.isPaid, true);
+    assert.equal(billRes.data.booking.paymentStatus, 'Released');
+    assert.equal(billRes.data.booking.totalPrice, 4 * remoteBooking.ratePerMinute);
+  });
 });

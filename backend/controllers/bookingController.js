@@ -260,6 +260,8 @@ const createBooking = async (req, res) => {
       problemDescription,
       customerCoordinates,
       paymentMethod = 'Online',
+      serviceType = 'Physical',
+      billingMode = 'Fixed',
     } = req.body;
 
     if (!['Online', 'Cash'].includes(paymentMethod)) {
@@ -268,14 +270,25 @@ const createBooking = async (req, res) => {
       });
     }
 
-    if (!providerId || !serviceCategory || !date || !timeSlot || !address || !problemDescription) {
+    const resolvedServiceType =
+      serviceCategory === 'Remote Support' || serviceType === 'Remote Support'
+        ? 'Remote Support'
+        : 'Physical';
+    const resolvedBillingMode =
+      billingMode === 'Per_Minute' ? 'Per_Minute' : 'Fixed';
+    const resolvedAddress =
+      resolvedServiceType === 'Remote Support' && (!address || !address.trim())
+        ? 'Remote Video Consultation'
+        : String(address || '').trim();
+
+    if (!providerId || !serviceCategory || !date || !timeSlot || !resolvedAddress || !problemDescription) {
       return res.status(400).json({
         message:
           'providerId, serviceCategory, date, timeSlot, address, and problemDescription are required',
       });
     }
 
-    if (address.trim().length < 5) {
+    if (resolvedAddress.length < 5) {
       return res.status(400).json({ message: 'Please enter a complete address (min 5 characters)' });
     }
 
@@ -341,10 +354,11 @@ const createBooking = async (req, res) => {
       });
     }
 
-    const service = await Service.findOne({
-      provider: provider._id,
-      category: serviceCategory,
-    });
+    const service =
+      (await Service.findOne({
+        provider: provider._id,
+        category: serviceCategory,
+      })) || (await Service.findOne({ provider: provider._id }).sort({ price: 1 }));
 
     const allowedProviderSlots =
       Array.isArray(service?.availableTimeSlots) && service.availableTimeSlots.length > 0
@@ -359,11 +373,23 @@ const createBooking = async (req, res) => {
       });
     }
 
-    const rawPrice = service ? service.price : 499;
+    const physicalRawPrice = service ? service.price : 499;
+    const isRemote = resolvedServiceType === 'Remote Support';
+    const remoteDiscountPrice =
+      service?.category === 'Remote Support'
+        ? physicalRawPrice
+        : Math.max(149, Math.round(physicalRawPrice * 0.45));
+    const effectiveRawPrice = isRemote ? remoteDiscountPrice : physicalRawPrice;
+    const ratePerMinute = isRemote
+      ? Math.max(10, Math.round(effectiveRawPrice / 15))
+      : 0;
+
     const { basePrice, finalPrice, surgeMultiplier } = calculateDynamicPrice(
-      rawPrice,
+      effectiveRawPrice,
       parsed.slotDateTime
     );
+    const initialTotalPrice =
+      isRemote && resolvedBillingMode === 'Per_Minute' ? ratePerMinute : finalPrice;
 
     const coords =
       Array.isArray(customerCoordinates) && customerCoordinates.length === 2
@@ -377,15 +403,18 @@ const createBooking = async (req, res) => {
       customer: req.user._id,
       provider: provider._id,
       serviceCategory,
+      serviceType: resolvedServiceType,
+      billingMode: isRemote ? resolvedBillingMode : 'Fixed',
+      ratePerMinute,
       date: parsed.slotDateTime,
       bookingDateKey: parsed.bookingDateKey,
       timeSlot,
-      address: address.trim(),
+      address: resolvedAddress,
       problemDescription: problemDescription.trim(),
       customerCoordinates: coords,
-      basePrice,
-      surgeMultiplier,
-      totalPrice: finalPrice,
+      basePrice: isRemote && resolvedBillingMode === 'Per_Minute' ? ratePerMinute : basePrice,
+      surgeMultiplier: isRemote ? 1 : surgeMultiplier,
+      totalPrice: initialTotalPrice,
       status: 'Pending',
       paymentMethod,
       isPaid: false,
@@ -393,7 +422,7 @@ const createBooking = async (req, res) => {
       statusHistory: [
         {
           status: 'Pending',
-          note: `Requested for ${parsed.bookingDateKey} (${timeSlot}) • Payment: ${paymentMethod}`,
+          note: `${isRemote ? `Remote Support (${resolvedBillingMode === 'Per_Minute' ? `₹${ratePerMinute}/min` : `₹${finalPrice} Fixed`})` : 'Physical Visit'} requested for ${parsed.bookingDateKey} (${timeSlot}) • Payment: ${paymentMethod}`,
           changedBy: 'customer',
           timestamp: new Date(),
         },
@@ -1252,6 +1281,96 @@ const quickBook = async (req, res) => {
   }
 };
 
+/**
+ * @desc    Finalize a Remote Support WebRTC consultation, compute Fixed or Per-Minute bill, and complete job
+ * @route   POST /api/bookings/complete-consultation/:id
+ * @access  Private (Customer or Provider)
+ */
+const completeRemoteConsultation = async (req, res) => {
+  try {
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    const isCustomer = booking.customer.toString() === req.user._id.toString();
+    const isProvider = booking.provider.toString() === req.user._id.toString();
+    if (!isCustomer && !isProvider) {
+      return res.status(403).json({ message: 'Not authorized to complete this consultation' });
+    }
+
+    const isRemote =
+      booking.serviceType === 'Remote Support' || booking.serviceCategory === 'Remote Support';
+    if (!isRemote) {
+      return res.status(400).json({
+        message: 'Consultation billing applies only to Remote Support bookings',
+      });
+    }
+
+    if (!['Accepted', 'In Progress'].includes(booking.status)) {
+      return res.status(400).json({
+        message: `Cannot complete consultation when booking is ${booking.status}`,
+      });
+    }
+
+    const durationSec = Math.max(1, Math.round(Number(req.body?.durationSeconds || 60)));
+    const billedMinutes = Math.max(1, Math.ceil(durationSec / 60));
+
+    let finalAmount = Number(booking.totalPrice || 0);
+    if (booking.billingMode === 'Per_Minute') {
+      const rate = Math.max(1, Number(booking.ratePerMinute || 15));
+      finalAmount = billedMinutes * rate;
+      booking.basePrice = finalAmount;
+    }
+
+    booking.callDurationSeconds = durationSec;
+    booking.consultationFee = finalAmount;
+    booking.totalPrice = finalAmount;
+    booking.status = 'Completed';
+    booking.completedAt = new Date();
+    booking.isPaid = true;
+    booking.paymentStatus = booking.paymentMethod === 'Cash' ? 'Paid' : 'Released';
+    booking.statusHistory.push({
+      status: 'Completed',
+      note: `Remote Video Consultation completed (${billedMinutes} min • ₹${finalAmount} via ${booking.billingMode === 'Per_Minute' ? `₹${booking.ratePerMinute}/min` : 'Fixed Fee'})`,
+      changedBy: req.user.role,
+      timestamp: new Date(),
+    });
+    await booking.save();
+
+    const populatedBooking = await Booking.findById(booking._id)
+      .populate('customer', 'name email addressText location phone profileImage')
+      .populate(
+        'provider',
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+      );
+
+    const recipientId = isProvider ? booking.customer : booking.provider;
+    const recipientRole = isProvider ? 'customer' : 'provider';
+
+    await sendNotification({
+      io: req.app.get('io'),
+      userId: recipientId,
+      title: 'Remote Consultation Completed & Invoiced',
+      message: `Video session ended (${billedMinutes} min). Final consultation invoice: ₹${finalAmount}.`,
+      type: 'status_update',
+      bookingId: booking._id,
+      eventName: 'status_update',
+      bookingPayload: serializeForRole(populatedBooking, recipientRole),
+      pushUrl: recipientRole === 'customer' ? '/customer/dashboard' : '/provider/dashboard',
+    });
+
+    return res.status(200).json({
+      message: `Remote consultation completed (${billedMinutes} min • ₹${finalAmount}). Invoice ready!`,
+      booking: serializeForRole(populatedBooking, req.user.role),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to complete remote consultation',
+    });
+  }
+};
+
 module.exports = {
   ALLOWED_TIME_SLOTS,
   createBooking,
@@ -1261,6 +1380,7 @@ module.exports = {
   updateBookingStatus,
   releaseEscrow,
   markCashReceived,
+  completeRemoteConsultation,
   getVerifiedProvidersByCategory,
   getNearbyProviders,
   getProviderProfile,

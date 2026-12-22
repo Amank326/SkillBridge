@@ -7,6 +7,7 @@ const {
   updateBookingStatus,
   releaseEscrow,
   markCashReceived,
+  completeRemoteConsultation,
   getVerifiedProvidersByCategory,
   getNearbyProviders,
   getProviderProfile,
@@ -53,6 +54,12 @@ router.put(
   protect,
   roleCheck('provider'),
   markCashReceived
+);
+router.post(
+  '/complete-consultation/:id',
+  protect,
+  roleCheck('customer', 'provider'),
+  completeRemoteConsultation
 );
 
 module.exports = router;

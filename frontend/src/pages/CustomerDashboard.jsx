@@ -25,6 +25,7 @@ import {
   Sparkles,
   CalendarClock,
   MessageSquare,
+  Video,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -39,6 +40,7 @@ import StatusTimeline from '../components/molecules/StatusTimeline';
 import TransactionsSection from '../components/organisms/TransactionsSection';
 import ChatWindow from '../components/organisms/ChatWindow';
 import AiSmartCheck from '../components/organisms/AiSmartCheck';
+import VideoCall from '../components/organisms/VideoCall';
 import ServerDownFallback from '../components/ServerDownFallback';
 import {
   SERVICE_CATEGORIES,
@@ -86,6 +88,7 @@ export default function CustomerDashboard() {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [chatTarget, setChatTarget] = useState(null);
+  const [videoCallTarget, setVideoCallTarget] = useState(null);
   const [unreadByBooking, setUnreadByBooking] = useState({});
 
   const fetchProviders = useCallback(async () => {
@@ -695,8 +698,18 @@ export default function CustomerDashboard() {
                             {(booking.paymentStatus || 'Held_in_Escrow').replace(/_/g, ' ')}
                           </span>
                           <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                            {booking.serviceCategory} • ₹{booking.totalPrice}
+                            {booking.serviceCategory} •{' '}
+                            {booking.billingMode === 'Per_Minute' && booking.status !== 'Completed'
+                              ? `₹${booking.ratePerMinute || 15}/min`
+                              : `₹${booking.totalPrice}`}
                           </span>
+                          {(booking.serviceType === 'Remote Support' ||
+                            booking.serviceCategory === 'Remote Support') && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                              <Video className="w-3 h-3" />
+                              Remote Video
+                            </span>
+                          )}
                         </div>
 
                         <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
@@ -798,6 +811,28 @@ export default function CustomerDashboard() {
                           </span>
                         )}
 
+                        {(booking.serviceType === 'Remote Support' ||
+                          booking.serviceCategory === 'Remote Support') &&
+                          ['Accepted', 'In Progress'].includes(booking.status) && (
+                            <button
+                              type="button"
+                              disabled={booking.provider?.isAvailable === false}
+                              onClick={() => setVideoCallTarget(booking)}
+                              data-testid="join-video-call-btn"
+                              title={
+                                booking.provider?.isAvailable === false
+                                  ? 'Provider is currently offline'
+                                  : 'Join live WebRTC consultation'
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl text-white bg-purple-600 hover:bg-purple-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed shadow-sm transition"
+                            >
+                              <Video className="w-3.5 h-3.5" />
+                              {booking.provider?.isAvailable === false
+                                ? 'Join Video Call (Provider Offline)'
+                                : 'Join Video Call'}
+                            </button>
+                          )}
+
                         {['Accepted', 'In Progress', 'Completed', 'Cancelled'].includes(
                           booking.status
                         ) && (
@@ -877,6 +912,17 @@ export default function CustomerDashboard() {
         onClose={() => setChatTarget(null)}
         booking={chatTarget}
         onMessagesRead={clearUnreadForBooking}
+      />
+
+      <VideoCall
+        isOpen={Boolean(videoCallTarget)}
+        onClose={() => setVideoCallTarget(null)}
+        booking={videoCallTarget}
+        onConsultationCompleted={(updatedBooking) => {
+          setBookings((prev) =>
+            prev.map((b) => (b._id === updatedBooking._id ? updatedBooking : b))
+          );
+        }}
       />
 
       {/* Cancel Booking Reason Modal */}

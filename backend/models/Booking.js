@@ -35,6 +35,32 @@ const bookingSchema = new mongoose.Schema(
       required: [true, 'Service category is required'],
       trim: true,
     },
+    serviceType: {
+      type: String,
+      enum: ['Physical', 'Remote Support'],
+      default: 'Physical',
+      index: true,
+    },
+    billingMode: {
+      type: String,
+      enum: ['Fixed', 'Per_Minute'],
+      default: 'Fixed',
+    },
+    ratePerMinute: {
+      type: Number,
+      default: 0,
+      min: [0, 'Rate per minute cannot be negative'],
+    },
+    callDurationSeconds: {
+      type: Number,
+      default: 0,
+      min: [0, 'Call duration cannot be negative'],
+    },
+    consultationFee: {
+      type: Number,
+      default: 0,
+      min: [0, 'Consultation fee cannot be negative'],
+    },
     status: {
       type: String,
       enum: ['Pending', 'Accepted', 'In Progress', 'Completed', 'Rejected', 'Cancelled'],

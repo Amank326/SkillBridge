@@ -165,6 +165,24 @@ export function generateInvoicePdf(booking) {
   doc.setTextColor(isPaid ? 5 : 180, isPaid ? 150 : 83, isPaid ? 105 : 9);
   doc.text(displayPaymentStatus, rightColX + 95, 230);
 
+  const isRemoteSession =
+    booking.serviceType === 'Remote Support' || booking.callDurationSeconds > 0;
+  const durationMinutes =
+    booking.callDurationSeconds > 0
+      ? Math.max(1, Math.ceil(booking.callDurationSeconds / 60))
+      : 0;
+  const itemLabel = isRemoteSession
+    ? `${booking.serviceCategory || 'Remote Support'} (${
+        durationMinutes > 0
+          ? `${durationMinutes} min • ${
+              booking.billingMode === 'Per_Minute'
+                ? `Rs. ${booking.ratePerMinute || 15}/min`
+                : 'Fixed Fee'
+            }`
+          : 'Remote Video Consultation'
+      })`
+    : booking.serviceCategory || 'Home Service';
+
   // Itemized Table using jspdf-autotable
   autoTable(doc, {
     startY: 268,
@@ -172,7 +190,7 @@ export function generateInvoicePdf(booking) {
     head: [['Service Category', 'Payment Method', 'Payment Status', 'Price']],
     body: [
       [
-        booking.serviceCategory || 'Home Service',
+        itemLabel,
         paymentMethod,
         displayPaymentStatus,
         formatInrPdf(basePrice),

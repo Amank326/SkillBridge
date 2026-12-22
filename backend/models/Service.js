@@ -66,6 +66,10 @@ const serviceSchema = new mongoose.Schema(
       type: [String],
       default: DEFAULT_TIME_SLOTS,
     },
+    remoteConsultationEnabled: {
+      type: Boolean,
+      default: true,
+    },
   },
   { timestamps: true }
 );

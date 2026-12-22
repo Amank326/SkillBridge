@@ -189,6 +189,95 @@ io.on('connection', (socket) => {
     }
   });
 
+  // WebRTC Peer-to-Peer Video Consultation Signaling (rooms keyed by bookingId)
+  socket.on('join_video_call', async (payload, ack) => {
+    try {
+      const bookingId = typeof payload === 'string' ? payload : payload?.bookingId;
+      if (!bookingId || !socket.user?.id) {
+        if (typeof ack === 'function') ack({ ok: false, message: 'Invalid bookingId' });
+        return;
+      }
+
+      const auth = await authorizeBookingChat(bookingId, socket.user.id, socket.user.role);
+      if (auth.errorStatus) {
+        if (typeof ack === 'function') ack({ ok: false, message: auth.errorMessage });
+        return;
+      }
+
+      if (!['Accepted', 'In Progress'].includes(auth.booking.status)) {
+        if (typeof ack === 'function') {
+          ack({
+            ok: false,
+            message: `Video call unavailable when booking is ${auth.booking.status}.`,
+          });
+        }
+        return;
+      }
+
+      const callRoom = `call:${auth.booking._id.toString()}`;
+      socket.join(callRoom);
+      socket.to(callRoom).emit('webrtc:peer_joined', {
+        bookingId: auth.booking._id.toString(),
+        userId: socket.user.id,
+        role: socket.user.role,
+      });
+
+      if (typeof ack === 'function') {
+        ack({ ok: true, room: callRoom });
+      }
+    } catch (error) {
+      if (typeof ack === 'function') {
+        ack({ ok: false, message: error.message || 'Unable to join video call' });
+      }
+    }
+  });
+
+  socket.on('leave_video_call', ({ bookingId } = {}) => {
+    if (!bookingId) return;
+    const callRoom = `call:${bookingId}`;
+    socket.to(callRoom).emit('webrtc:peer_left', {
+      bookingId,
+      userId: socket.user?.id,
+    });
+    socket.leave(callRoom);
+  });
+
+  socket.on('webrtc:offer', ({ bookingId, offer } = {}) => {
+    if (!bookingId || !offer) return;
+    socket.to(`call:${bookingId}`).emit('webrtc:offer', {
+      bookingId,
+      offer,
+      fromUserId: socket.user?.id,
+    });
+  });
+
+  socket.on('webrtc:answer', ({ bookingId, answer } = {}) => {
+    if (!bookingId || !answer) return;
+    socket.to(`call:${bookingId}`).emit('webrtc:answer', {
+      bookingId,
+      answer,
+      fromUserId: socket.user?.id,
+    });
+  });
+
+  socket.on('webrtc:ice_candidate', ({ bookingId, candidate } = {}) => {
+    if (!bookingId || !candidate) return;
+    socket.to(`call:${bookingId}`).emit('webrtc:ice_candidate', {
+      bookingId,
+      candidate,
+      fromUserId: socket.user?.id,
+    });
+  });
+
+  socket.on('webrtc:call_ended', ({ bookingId, durationSeconds } = {}) => {
+    if (!bookingId) return;
+    socket.to(`call:${bookingId}`).emit('webrtc:call_ended', {
+      bookingId,
+      durationSeconds: Number(durationSeconds || 0),
+      fromUserId: socket.user?.id,
+    });
+  });
+
   socket.on('disconnect', () => {
     // Socket.io removes disconnected sockets from rooms automatically
   });

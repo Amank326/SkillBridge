@@ -8,12 +8,14 @@ import {
   Wind,
   Settings,
   LayoutGrid,
+  Video,
 } from 'lucide-react';
 
 export const SERVICE_CATEGORIES = [
   { name: 'All', icon: LayoutGrid },
   { name: 'Plumber', icon: Wrench },
   { name: 'Electrician', icon: Zap },
+  { name: 'Remote Support', icon: Video },
   { name: 'Carpenter', icon: Hammer },
   { name: 'Tutor', icon: GraduationCap },
   { name: 'Cleaner', icon: Sparkles },

@@ -28,6 +28,7 @@ import {
   Upload,
   AlertTriangle,
   FileCheck2,
+  Video,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -38,6 +39,7 @@ import DashboardLayout from '../components/organisms/DashboardLayout';
 import StatusTimeline from '../components/molecules/StatusTimeline';
 import TransactionsSection from '../components/organisms/TransactionsSection';
 import ChatWindow from '../components/organisms/ChatWindow';
+import VideoCall from '../components/organisms/VideoCall';
 import ServerDownFallback from '../components/ServerDownFallback';
 import {
   PROVIDER_CATEGORY_OPTIONS,
@@ -89,6 +91,7 @@ export default function ProviderDashboard() {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [chatTarget, setChatTarget] = useState(null);
+  const [videoCallTarget, setVideoCallTarget] = useState(null);
   const [unreadByBooking, setUnreadByBooking] = useState({});
 
   const [profileForm, setProfileForm] = useState({
@@ -923,6 +926,13 @@ export default function ProviderDashboard() {
                               <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
                                 {req.serviceCategory}
                               </span>
+                              {(req.serviceType === 'Remote Support' ||
+                                req.serviceCategory === 'Remote Support') && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                                  <Video className="w-3 h-3" />
+                                  Remote Video
+                                </span>
+                              )}
                             </div>
                             <h3 className="font-bold text-slate-900 dark:text-slate-100 mt-2 flex items-center gap-1.5">
                               <UserCheck className="w-4 h-4 text-slate-400 dark:text-slate-500" />
@@ -1019,6 +1029,13 @@ export default function ProviderDashboard() {
                                 <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                                   {job.serviceCategory}
                                 </span>
+                                {(job.serviceType === 'Remote Support' ||
+                                  job.serviceCategory === 'Remote Support') && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                                    <Video className="w-3 h-3" />
+                                    Remote Video
+                                  </span>
+                                )}
                               </div>
                               <p className="font-semibold text-slate-900 dark:text-slate-100 mt-1.5">
                                 {job.customer?.name} • ₹{job.totalPrice}
@@ -1101,6 +1118,20 @@ export default function ProviderDashboard() {
                                   >
                                     <Banknote className="w-4 h-4" />
                                     Mark as Cash Received
+                                  </button>
+                                )}
+
+                              {(job.serviceType === 'Remote Support' ||
+                                job.serviceCategory === 'Remote Support') &&
+                                ['Accepted', 'In Progress'].includes(job.status) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setVideoCallTarget(job)}
+                                    data-testid="provider-start-video-btn"
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition"
+                                  >
+                                    <Video className="w-4 h-4" />
+                                    Start Video Call
                                   </button>
                                 )}
 
@@ -1345,6 +1376,17 @@ export default function ProviderDashboard() {
         onClose={() => setChatTarget(null)}
         booking={chatTarget}
         onMessagesRead={clearUnreadForBooking}
+      />
+
+      <VideoCall
+        isOpen={Boolean(videoCallTarget)}
+        onClose={() => setVideoCallTarget(null)}
+        booking={videoCallTarget}
+        onConsultationCompleted={(updatedBooking) => {
+          setBookings((prev) =>
+            prev.map((b) => (b._id === updatedBooking._id ? updatedBooking : b))
+          );
+        }}
       />
 
       {/* Reject Booking Reason Modal */}
