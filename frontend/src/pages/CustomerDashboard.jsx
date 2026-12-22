@@ -38,6 +38,7 @@ import ProviderMap from '../components/organisms/ProviderMap';
 import StatusTimeline from '../components/molecules/StatusTimeline';
 import TransactionsSection from '../components/organisms/TransactionsSection';
 import ChatWindow from '../components/organisms/ChatWindow';
+import AiSmartCheck from '../components/organisms/AiSmartCheck';
 import ServerDownFallback from '../components/ServerDownFallback';
 import {
   SERVICE_CATEGORIES,
@@ -306,14 +307,23 @@ export default function CustomerDashboard() {
 
   const navItems = [
     { id: 'all', label: 'Overview', icon: LayoutDashboard },
+    { id: 'ai-check', label: 'AI Smart Check', icon: Sparkles },
     { id: 'find', label: 'Map & Providers', icon: Search },
     { id: 'bookings', label: `My Bookings (${bookings.length})`, icon: CalendarCheck },
     { id: 'transactions', label: 'Transactions', icon: Wallet },
   ];
 
+  const showAiCheck = activeSection === 'all' || activeSection === 'ai-check';
   const showFind = activeSection === 'all' || activeSection === 'find';
   const showBookings = activeSection === 'all' || activeSection === 'bookings';
   const showTransactions = activeSection === 'transactions';
+
+  const handleBookRecommendedPro = (category) => {
+    setSelectedCategory(category || 'All');
+    setSearchTerm('');
+    setActiveSection('find');
+    toast.success(`Filtered verified ${category} experts near you!`);
+  };
 
   return (
     <DashboardLayout
@@ -343,6 +353,11 @@ export default function CustomerDashboard() {
           <div className="p-4 rounded-xl bg-red-50 dark:bg-rose-950/50 border border-red-200 dark:border-rose-800/70 text-red-700 dark:text-rose-300 text-sm">
             {error}
           </div>
+        )}
+
+        {/* Section 0: AI Photo Diagnosis Hub ("AI Smart Check") */}
+        {showAiCheck && !showTransactions && (
+          <AiSmartCheck onBookRecommended={handleBookRecommendedPro} />
         )}
 
         {/* Section 1: Search, Radius, Map & Providers */}

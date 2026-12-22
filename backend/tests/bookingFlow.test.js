@@ -14,6 +14,7 @@ const Review = require('../models/Review');
 const Notification = require('../models/Notification');
 const SearchLog = require('../models/SearchLog');
 const Message = require('../models/Message');
+const { setVisionAnalyzer, resetVisionAnalyzer } = require('../controllers/aiController');
 
 let mongod;
 let baseUrl;
@@ -944,5 +945,92 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     });
     assert.equal(delSub.status, 200);
     assert.equal(delSub.data.hasPushSubscription, false);
+  });
+
+  it('validates AI Photo Diagnosis upload, error states, and structured JSON output', async () => {
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64'
+    );
+
+    const postMultipart = async (fileBlob, token) => {
+      const form = new FormData();
+      if (fileBlob) {
+        form.append('image', fileBlob, 'fault.png');
+      }
+      const res = await fetch(`${baseUrl}/ai/diagnose`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      return { status: res.status, data: await res.json() };
+    };
+
+    // 1. Requires auth
+    const unauthRes = await postMultipart(new Blob([pngBytes], { type: 'image/png' }), null);
+    assert.equal(unauthRes.status, 401);
+
+    // 2. Requires image payload
+    const missingRes = await postMultipart(null, customerToken);
+    assert.equal(missingRes.status, 400);
+    assert.equal(missingRes.data.code, 'MISSING_IMAGE');
+
+    // 3. Rejects non-image file
+    const badMime = await postMultipart(new Blob(['hello'], { type: 'text/plain' }), customerToken);
+    assert.equal(badMime.status, 400);
+
+    // 4. Returns 503 honestly when no Vision API keys are configured
+    resetVisionAnalyzer();
+    const prevOpenAi = process.env.OPENAI_API_KEY;
+    const prevGemini = process.env.GEMINI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+
+    const noKeyRes = await postMultipart(new Blob([pngBytes], { type: 'image/png' }), customerToken);
+    assert.equal(noKeyRes.status, 503);
+    assert.equal(noKeyRes.data.code, 'AI_NOT_CONFIGURED');
+
+    // 5. Handles unclear/blurry image -> 422
+    setVisionAnalyzer(async () => ({
+      raw: {
+        isClear: false,
+        clarityReason: 'Image is too blurry to inspect wiring.',
+      },
+      provider: 'test-vision',
+    }));
+    const blurryRes = await postMultipart(new Blob([pngBytes], { type: 'image/png' }), customerToken);
+    assert.equal(blurryRes.status, 422);
+    assert.equal(blurryRes.data.code, 'UNCLEAR_IMAGE');
+
+    // 6. Parses valid JSON response and normalizes recommended category
+    setVisionAnalyzer(async () => ({
+      raw: {
+        isClear: true,
+        problemName: 'Loose Switchboard Neutral & Burnt Terminal',
+        suggestedFix: 'Turn off main MCB immediately and keep water away until inspected.',
+        estimatedCostInr: '₹350 - ₹650',
+        recommendedProfessional: 'Master Electrical Technician',
+        urgency: 'High',
+      },
+      provider: 'openai:gpt-4o',
+    }));
+    const okRes = await postMultipart(new Blob([pngBytes], { type: 'image/png' }), customerToken);
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.data.diagnosis.problemName, 'Loose Switchboard Neutral & Burnt Terminal');
+    assert.equal(okRes.data.diagnosis.estimatedCostInr, '₹350 - ₹650');
+    assert.equal(okRes.data.diagnosis.recommendedProfessional, 'Electrician');
+    assert.equal(okRes.data.diagnosis.urgency, 'High');
+
+    // 7. Handles upstream API failure cleanly -> 502
+    setVisionAnalyzer(async () => {
+      throw new Error('Upstream Vision API timeout');
+    });
+    const failRes = await postMultipart(new Blob([pngBytes], { type: 'image/png' }), customerToken);
+    assert.equal(failRes.status, 502);
+    assert.equal(failRes.data.code, 'AI_API_ERROR');
+
+    resetVisionAnalyzer();
+    if (prevOpenAi) process.env.OPENAI_API_KEY = prevOpenAi;
+    if (prevGemini) process.env.GEMINI_API_KEY = prevGemini;
   });
 });
