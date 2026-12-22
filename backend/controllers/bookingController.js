@@ -10,6 +10,8 @@ const {
   ALLOWED_TIME_SLOTS,
   resolveSmartSearch,
   computeSlotsForHours,
+  normalizeTimeWindow,
+  matchesTimeWindow,
 } = require('../utils/smartSearch');
 
 /**
@@ -106,6 +108,7 @@ const enrichAndRankProviders = async ({
   searchTerm,
   smartSearch = null,
   emergencyOnly = false,
+  timeWindow = 'Any',
   sortByProximity = false,
 }) => {
   const providerMap = new Map();
@@ -200,6 +203,11 @@ const enrichAndRankProviders = async ({
     results = results.filter(
       (p) => p.isEmergencyAvailable && p.isAvailable !== false
     );
+  }
+
+  const normalizedTime = normalizeTimeWindow(timeWindow);
+  if (normalizedTime !== 'Any') {
+    results = results.filter((p) => matchesTimeWindow(p, normalizedTime));
   }
 
   // Flag top match only when there is genuine review/booking backing
@@ -750,13 +758,18 @@ const releaseEscrow = async (req, res) => {
 const getVerifiedProvidersByCategory = async (req, res) => {
   try {
     const { category } = req.params;
-    const { search, lat, lng, emergency } = req.query;
+    const { search, lat, lng, emergency, time } = req.query;
     const emergencyOnly = String(emergency) === 'true';
+    const timeWindow = normalizeTimeWindow(time);
     const smartSearch = resolveSmartSearch(search);
 
     const serviceQuery = {};
     if (category && category.toLowerCase() !== 'all') {
-      serviceQuery.category = new RegExp(`^${category}$`, 'i');
+      if (category.toLowerCase() === 'remote support') {
+        serviceQuery.remoteConsultationEnabled = { $ne: false };
+      } else {
+        serviceQuery.category = new RegExp(`^${category}$`, 'i');
+      }
     }
 
     const settings = await getPlatformSettings();
@@ -789,6 +802,7 @@ const getVerifiedProvidersByCategory = async (req, res) => {
       searchTerm: search,
       smartSearch,
       emergencyOnly,
+      timeWindow,
       sortByProximity: Boolean(customerCoords),
     });
 
@@ -797,6 +811,7 @@ const getVerifiedProvidersByCategory = async (req, res) => {
     return res.status(200).json({
       providers,
       mappedCategory: smartSearch.mappedCategory,
+      timeFilter: timeWindow,
     });
   } catch (error) {
     return res.status(500).json({
@@ -819,12 +834,14 @@ const getNearbyProviders = async (req, res) => {
       category = 'All',
       search = '',
       emergency,
+      time,
     } = req.query;
 
     const parsedLat = Number(lat);
     const parsedLng = Number(lng);
     const radiusKm = Math.max(1, Number(radius) || 10);
     const emergencyOnly = String(emergency) === 'true';
+    const timeWindow = normalizeTimeWindow(time);
     const smartSearch = resolveSmartSearch(search);
 
     if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
@@ -837,7 +854,11 @@ const getNearbyProviders = async (req, res) => {
 
     const serviceQuery = {};
     if (category && category.toLowerCase() !== 'all') {
-      serviceQuery.category = new RegExp(`^${category}$`, 'i');
+      if (category.toLowerCase() === 'remote support') {
+        serviceQuery.remoteConsultationEnabled = { $ne: false };
+      } else {
+        serviceQuery.category = new RegExp(`^${category}$`, 'i');
+      }
     }
 
     const settings = await getPlatformSettings();
@@ -871,6 +892,7 @@ const getNearbyProviders = async (req, res) => {
       searchTerm: search,
       smartSearch,
       emergencyOnly,
+      timeWindow,
       sortByProximity: true,
     });
 
@@ -879,6 +901,7 @@ const getNearbyProviders = async (req, res) => {
     return res.status(200).json({
       providers,
       mappedCategory: smartSearch.mappedCategory,
+      timeFilter: timeWindow,
       center: { lat: parsedLat, lng: parsedLng },
       radiusKm,
     });

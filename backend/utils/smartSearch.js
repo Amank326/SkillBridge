@@ -35,7 +35,11 @@ const CATEGORY_KEYWORD_MAP = {
     'earthing',
     'electric',
     'electrical',
+    'electrician',
     'bijli',
+    'bijliwala',
+    'इलेक्ट्रीशियन',
+    'बिजली',
   ],
   Plumber: [
     'pipe',
@@ -219,9 +223,63 @@ function computeSlotsForHours(startHour = 9, endHour = 18) {
   return slots.length > 0 ? slots : [ALLOWED_TIME_SLOTS[0].label];
 }
 
+const VALID_TIME_WINDOWS = ['Any', 'Morning', 'Afternoon', 'Evening', 'Night'];
+
+function normalizeTimeWindow(rawTime) {
+  const raw = String(rawTime || '').trim().toLowerCase();
+  if (!raw || raw === 'any' || raw === 'all') return 'Any';
+  if (/night|tonight|midnight|raat|रात|late/.test(raw)) return 'Night';
+  if (/evening|shaam|शाम/.test(raw)) return 'Evening';
+  if (/afternoon|noon|dopahar|दोपहर/.test(raw)) return 'Afternoon';
+  if (/morning|subah|सुबह/.test(raw)) return 'Morning';
+  const exact = VALID_TIME_WINDOWS.find((w) => w.toLowerCase() === raw);
+  return exact || 'Any';
+}
+
+/**
+ * Determines whether a provider's schedule / emergency status covers the requested time window.
+ */
+function matchesTimeWindow(provider, rawTimeWindow) {
+  const timeWindow = normalizeTimeWindow(rawTimeWindow);
+  if (timeWindow === 'Any') return true;
+
+  const startHour = Number(provider?.availabilityStartHour ?? 9);
+  const endHour = Number(provider?.availabilityEndHour ?? 18);
+  const slots = Array.isArray(provider?.availableTimeSlots)
+    ? provider.availableTimeSlots
+    : [];
+  const hasSlotRange = (minStart, maxEnd) =>
+    slots.some((label) => {
+      const slot = ALLOWED_TIME_SLOTS.find((s) => s.label === label);
+      return slot ? slot.startHour >= minStart && slot.startHour < maxEnd : false;
+    });
+
+  if (timeWindow === 'Morning') {
+    return startHour <= 11 || hasSlotRange(6, 13);
+  }
+  if (timeWindow === 'Afternoon') {
+    return (startHour <= 14 && endHour >= 14) || hasSlotRange(11, 17);
+  }
+  if (timeWindow === 'Evening') {
+    return endHour >= 18 || hasSlotRange(16, 21) || Boolean(provider?.isEmergencyAvailable);
+  }
+  if (timeWindow === 'Night') {
+    return (
+      endHour >= 20 ||
+      hasSlotRange(18, 24) ||
+      Boolean(provider?.isEmergencyAvailable)
+    );
+  }
+
+  return true;
+}
+
 module.exports = {
   ALLOWED_TIME_SLOTS,
   CATEGORY_KEYWORD_MAP,
+  VALID_TIME_WINDOWS,
   resolveSmartSearch,
   computeSlotsForHours,
+  normalizeTimeWindow,
+  matchesTimeWindow,
 };

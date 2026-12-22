@@ -1139,4 +1139,67 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     assert.equal(billRes.data.booking.paymentStatus, 'Released');
     assert.equal(billRes.data.booking.totalPrice, 4 * remoteBooking.ratePerMinute);
   });
+
+  it('processes Hindi/English AI Voice commands and filters providers by time window', async () => {
+    const { setCommandParser, resetCommandParser } = require('../controllers/aiController');
+
+    // 1. Empty command rejected
+    const emptyRes = await api('/ai/process-command', {
+      method: 'POST',
+      body: { command: ' ' },
+    });
+    assert.equal(emptyRes.status, 400);
+    assert.equal(emptyRes.data.code, 'EMPTY_COMMAND');
+
+    // 2. Hinglish command: "Raat ke liye ek electrician chahiye"
+    const hiRes = await api('/ai/process-command', {
+      method: 'POST',
+      body: { command: 'Raat ke liye ek electrician chahiye' },
+    });
+    assert.equal(hiRes.status, 200);
+    assert.equal(hiRes.data.intent.category, 'Electrician');
+    assert.equal(hiRes.data.intent.time, 'Night');
+    assert.equal(hiRes.data.intent.action, 'Search');
+    assert.equal(hiRes.data.intent.detectedLanguage, 'hi');
+    assert.equal(hiRes.data.speechLang, 'hi-IN');
+    assert.ok(hiRes.data.replyText.length > 10);
+
+    // 3. Verify time=Night filter on nearby providers search
+    const nightNearby = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=25&category=Electrician&time=Night'
+    );
+    assert.equal(nightNearby.status, 200);
+    assert.equal(nightNearby.data.timeFilter, 'Night');
+    assert.ok(Array.isArray(nightNearby.data.providers));
+    // Verify time=Morning filter returns schedule-compatible providers too
+    const morningNearby = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=25&category=Electrician&time=Morning'
+    );
+    assert.equal(morningNearby.status, 200);
+    assert.equal(morningNearby.data.timeFilter, 'Morning');
+
+    // 4. Mocked LLM parser response (English) + TTS prompt check
+    setCommandParser(async () => ({
+      raw: {
+        category: 'Plumber',
+        time: 'Morning',
+        action: 'Search',
+        emergency: false,
+        detectedLanguage: 'en',
+        searchQuery: 'Plumber',
+      },
+      provider: 'gemini:test',
+    }));
+    const enRes = await api('/ai/process-command', {
+      method: 'POST',
+      body: { command: 'Find a plumber for tomorrow morning', language: 'en' },
+    });
+    assert.equal(enRes.status, 200);
+    assert.equal(enRes.data.intent.category, 'Plumber');
+    assert.equal(enRes.data.intent.time, 'Morning');
+    assert.equal(enRes.data.intent.action, 'Search');
+    assert.equal(enRes.data.speechLang, 'en-IN');
+
+    resetCommandParser();
+  });
 });

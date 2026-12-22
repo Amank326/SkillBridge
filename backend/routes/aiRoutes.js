@@ -1,6 +1,6 @@
 const express = require('express');
 const multer = require('multer');
-const { diagnosePhoto } = require('../controllers/aiController');
+const { diagnosePhoto, processVoiceCommand } = require('../controllers/aiController');
 const { protect } = require('../middleware/authMiddleware');
 
 const router = express.Router();
@@ -46,5 +46,6 @@ const handleImageUpload = (req, res, next) => {
 };
 
 router.post('/diagnose', protect, handleImageUpload, diagnosePhoto);
+router.post('/process-command', processVoiceCommand);
 
 module.exports = router;

@@ -26,6 +26,8 @@ import {
   CalendarClock,
   MessageSquare,
   Video,
+  Mic,
+  Volume2,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -41,7 +43,9 @@ import TransactionsSection from '../components/organisms/TransactionsSection';
 import ChatWindow from '../components/organisms/ChatWindow';
 import AiSmartCheck from '../components/organisms/AiSmartCheck';
 import VideoCall from '../components/organisms/VideoCall';
+import VoiceAssistantModal from '../components/organisms/VoiceAssistantModal';
 import ServerDownFallback from '../components/ServerDownFallback';
+import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import {
   SERVICE_CATEGORIES,
   STATUS_STYLES,
@@ -64,8 +68,11 @@ export default function CustomerDashboard() {
   const [activeSection, setActiveSection] = useState('all');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
+  const [timeFilter, setTimeFilter] = useState('Any');
   const [emergencyOnly, setEmergencyOnly] = useState(false);
   const [mappedCategory, setMappedCategory] = useState(null);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [voiceSummary, setVoiceSummary] = useState(null);
   const [quickBookingId, setQuickBookingId] = useState(null);
   const [radiusKm, setRadiusKm] = useState(25);
   const [useNearbyFilter, setUseNearbyFilter] = useState(true);
@@ -107,6 +114,7 @@ export default function CustomerDashboard() {
           ...(useNearbyFilter ? { radius: radiusKm, category: selectedCategory } : {}),
           ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
           ...(emergencyOnly ? { emergency: 'true' } : {}),
+          ...(timeFilter !== 'Any' ? { time: timeFilter } : {}),
         },
       });
       setProviders(data.providers || []);
@@ -125,6 +133,7 @@ export default function CustomerDashboard() {
     selectedCategory,
     searchTerm,
     emergencyOnly,
+    timeFilter,
     radiusKm,
     centerCoords.lat,
     centerCoords.lng,
@@ -404,6 +413,19 @@ export default function CustomerDashboard() {
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <select
+                    data-testid="time-window-filter"
+                    value={timeFilter}
+                    onChange={(e) => setTimeFilter(e.target.value)}
+                    className="px-3 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300"
+                  >
+                    <option value="Any">Any Time</option>
+                    <option value="Morning">Morning</option>
+                    <option value="Afternoon">Afternoon</option>
+                    <option value="Evening">Evening</option>
+                    <option value="Night">Night Available</option>
+                  </select>
+
+                  <select
                     value={useNearbyFilter ? String(radiusKm) : 'all'}
                     onChange={(e) => {
                       if (e.target.value === 'all') {
@@ -422,18 +444,74 @@ export default function CustomerDashboard() {
                     <option value="all">All Distances</option>
                   </select>
 
-                  <div className="relative w-full sm:w-64">
+                  <div className="relative w-full sm:w-72">
                     <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-2.5 pointer-events-none" />
                     <input
                       type="text"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      placeholder='Smart search (e.g., "Fan repair")...'
-                      className="w-full pl-10 pr-4 py-2 text-sm border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 transition"
+                      placeholder='Smart search or tap mic...'
+                      className="w-full pl-10 pr-11 py-2 text-sm border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 transition"
                     />
+                    <button
+                      type="button"
+                      data-testid="voice-mic-btn"
+                      onClick={() => setVoiceModalOpen(true)}
+                      title="AI Voice Search (Hindi / English)"
+                      className="absolute right-2 top-1.5 p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-600 hover:text-white transition"
+                    >
+                      <Mic className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
               </div>
+
+              {voiceSummary && (
+                <div
+                  data-testid="customer-voice-banner"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 px-3.5 py-2.5 rounded-xl"
+                >
+                  <div className="flex items-start gap-2">
+                    <Volume2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">AI Voice:</span> &ldquo;{voiceSummary.replyText}&rdquo;
+                      <span className="ml-2 text-[11px] opacity-80">
+                        ({voiceSummary.intent?.category || 'All'}
+                        {voiceSummary.intent?.time && voiceSummary.intent.time !== 'Any'
+                          ? ` • ${voiceSummary.intent.time}`
+                          : ''}
+                        )
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        speakVoiceFeedback(voiceSummary.replyText, {
+                          lang: voiceSummary.speechLang || 'en-IN',
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 transition"
+                    >
+                      Speak
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVoiceSummary(null);
+                        setSelectedCategory('All');
+                        setTimeFilter('Any');
+                        setEmergencyOnly(false);
+                        setSearchTerm('');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {searchTerm.trim() && mappedCategory && (
                 <div className="flex items-center gap-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-3.5 py-2 rounded-xl">
@@ -972,6 +1050,53 @@ export default function CustomerDashboard() {
           </div>
         </div>
       )}
+      {/* AI Voice Assistant Modal (Web Speech API + Waveform + TTS) */}
+      <VoiceAssistantModal
+        isOpen={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        onApplyVoiceResult={(data) => {
+          const intent = data?.intent || {};
+          if (intent.action === 'Clear') {
+            setSelectedCategory('All');
+            setTimeFilter('Any');
+            setEmergencyOnly(false);
+            setSearchTerm('');
+            setVoiceSummary(null);
+            return;
+          }
+
+          setActiveSection('all');
+          setSelectedCategory(intent.category || 'All');
+          setTimeFilter(intent.time || 'Any');
+          setEmergencyOnly(Boolean(intent.emergency));
+          setSearchTerm(intent.providerName ? intent.providerName : '');
+          setVoiceSummary({
+            command: data.command,
+            replyText: data.replyText,
+            speechLang: data.speechLang,
+            intent,
+          });
+
+          if (intent.action === 'Book' && providers.length > 0) {
+            const matchByName = intent.providerName
+              ? providers.find((p) =>
+                  p.name?.toLowerCase().includes(intent.providerName.toLowerCase())
+                )
+              : null;
+            const matchByCategory =
+              intent.category && intent.category !== 'All'
+                ? providers.find(
+                    (p) => p.category?.toLowerCase() === intent.category.toLowerCase()
+                  )
+                : providers[0];
+            const target = matchByName || matchByCategory;
+            if (target) {
+              setBookingTarget(target);
+              setVoiceModalOpen(false);
+            }
+          }
+        }}
+      />
     </DashboardLayout>
   );
 }

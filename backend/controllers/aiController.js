@@ -1,4 +1,12 @@
 const crypto = require('crypto');
+const User = require('../models/User');
+const Service = require('../models/Service');
+const { getPlatformSettings } = require('../models/PlatformSetting');
+const {
+  resolveSmartSearch,
+  normalizeTimeWindow,
+  matchesTimeWindow,
+} = require('../utils/smartSearch');
 
 const ALLOWED_CATEGORIES = [
   'Electrician',
@@ -9,7 +17,10 @@ const ALLOWED_CATEGORIES = [
   'Painter',
   'Appliance Repair',
   'Tutor',
+  'Remote Support',
 ];
+
+const VOICE_ALLOWED_CATEGORIES = ['All', ...ALLOWED_CATEGORIES];
 
 const DIAGNOSIS_PROMPT =
   'You are a professional home service assistant. Analyze this image of a household problem (electrical, plumbing, appliance, etc.). Identify the issue, suggest a temporary fix, estimate a fair repair cost in INR, and recommend the type of professional to book. ' +
@@ -18,6 +29,7 @@ const DIAGNOSIS_PROMPT =
   'Set isClear to false with a short clarityReason if the image is too blurry, pitch dark, or does not show an identifiable home repair/service issue.';
 
 let customAnalyzer = null;
+let customCommandParser = null;
 
 const setVisionAnalyzer = (fn) => {
   customAnalyzer = typeof fn === 'function' ? fn : null;
@@ -25,6 +37,14 @@ const setVisionAnalyzer = (fn) => {
 
 const resetVisionAnalyzer = () => {
   customAnalyzer = null;
+};
+
+const setCommandParser = (fn) => {
+  customCommandParser = typeof fn === 'function' ? fn : null;
+};
+
+const resetCommandParser = () => {
+  customCommandParser = null;
 };
 
 const normalizeRecommendedCategory = (rawCategory) => {
@@ -320,10 +340,463 @@ const diagnosePhoto = async (req, res) => {
   }
 };
 
+const VOICE_COMMAND_PROMPT =
+  'You are an intelligent multilingual voice assistant for SkillBridge (a local home & remote services marketplace). ' +
+  'Understand natural English, Hindi (Devanagari), or Hinglish user commands such as "Raat ke liye ek electrician chahiye", "Find a plumber for tomorrow morning", or "Book Ramesh Kumar". ' +
+  'Return ONLY a raw JSON object (no markdown fences) with these exact keys: ' +
+  '{"category": one of ["All","Electrician","Plumber","AC Repair","Carpenter","Cleaner","Painter","Appliance Repair","Tutor","Remote Support"], ' +
+  '"time": one of ["Morning","Afternoon","Evening","Night","Any"], ' +
+  '"action": one of ["Search","Book","Clear"], ' +
+  '"emergency": boolean, ' +
+  '"serviceType": "Physical" | "Remote Support" | null, ' +
+  '"providerName": string | null, ' +
+  '"detectedLanguage": "hi" | "en", ' +
+  '"searchQuery": string}. ' +
+  'Rules: map Hindi/Hinglish/symptom words (e.g., bijli/fan/wiring -> Electrician, nal/pipe/paani -> Plumber, raat/tonight -> time:"Night", shaam -> time:"Evening", subah -> time:"Morning", urgent/emergency -> emergency:true, video/remote -> Remote Support). Set providerName only if a specific person name appears.';
+
+const normalizeVoiceCategory = (rawCategory, commandText = '') => {
+  const raw = String(rawCategory || '').trim();
+  const exact = VOICE_ALLOWED_CATEGORIES.find(
+    (c) => c.toLowerCase() === raw.toLowerCase()
+  );
+  if (exact) return exact;
+
+  const combined = `${raw} ${commandText}`.toLowerCase();
+  if (/remote|video\s*call|online\s*consult|distant|remote\s*support/.test(combined)) {
+    return 'Remote Support';
+  }
+  const smart = resolveSmartSearch(combined);
+  if (smart.mappedCategory && ALLOWED_CATEGORIES.includes(smart.mappedCategory)) {
+    return smart.mappedCategory;
+  }
+  return 'All';
+};
+
+/**
+ * Deterministic multilingual (English / Hindi / Hinglish) NLP fallback parser.
+ */
+const parseVoiceCommandLocally = (commandText, preferredLang = 'auto') => {
+  const raw = String(commandText || '').trim();
+  const lower = raw.toLowerCase();
+
+  const hasDevanagari = /[\u0900-\u097F]/.test(raw);
+  const hasHinglish =
+    /\b(chahiye|chaiye|ke liye|raat|subah|shaam|dopahar|karo|dikhao|dhundho|bijli|nal|paani|ek|abhi|baje|kal|aaj|book kar|madad)\b/i.test(
+      lower
+    );
+  const detectedLanguage =
+    preferredLang === 'hi' || preferredLang === 'hi-IN'
+      ? 'hi'
+      : hasDevanagari || hasHinglish
+      ? 'hi'
+      : 'en';
+
+  const emergency = /\b(emergency|urgent|immediately|right now|asap|turant|abhi|jaldi|तुरंत|इमरजेंसी|अभी)\b/i.test(
+    lower
+  );
+
+  let time = 'Any';
+  if (/(\braat\b|tonight|night|midnight|late|after\s*8|10\s*pm|11\s*pm|रात)/i.test(raw)) {
+    time = 'Night';
+  } else if (/(\bshaam\b|evening|6\s*pm|7\s*pm|शाम)/i.test(raw)) {
+    time = 'Evening';
+  } else if (/(\bdopahar\b|afternoon|noon|2\s*pm|3\s*pm|4\s*pm|दोपहर)/i.test(raw)) {
+    time = 'Afternoon';
+  } else if (/(\bsubah\b|morning|9\s*am|10\s*am|11\s*am|सुबह)/i.test(raw)) {
+    time = 'Morning';
+  }
+
+  let action = 'Search';
+  if (/\b(reset|clear filter|show all|sab dikhao|clear search)\b/i.test(lower)) {
+    action = 'Clear';
+  } else if (/\b(book|schedule|hire|reserve|बुक)\b/i.test(raw)) {
+    action = 'Book';
+  }
+
+  let category = 'All';
+  let serviceType = null;
+
+  if (/\b(remote|video call|video consult|online call|remote support)\b/i.test(lower)) {
+    category = 'Remote Support';
+    serviceType = 'Remote Support';
+  } else if (/इलेक्ट्रिशियन|बिजली|\b(electrician|bijli|bijliwala|fan|wiring|switch|mcb|inverter|fuse|light)\b/i.test(raw)) {
+    category = 'Electrician';
+  } else if (/प्लंबर|नल|पानी|\b(plumber|plumbing|pipe|leak|tap|faucet|nal|sink|drain|toilet|geyser)\b/i.test(raw)) {
+    category = 'Plumber';
+  } else if (/एसी|\b(ac|air\s*conditioner|cooling|compressor|hvac)\b/i.test(raw)) {
+    category = 'AC Repair';
+  } else if (/बढ़ई|\b(carpenter|wood|door|lock|hinge|furniture|wardrobe)\b/i.test(raw)) {
+    category = 'Carpenter';
+  } else if (/सफाई|\b(cleaner|cleaning|maid|sofa|carpet|sanitiz)\b/i.test(raw)) {
+    category = 'Cleaner';
+  } else if (/पेंटर|\b(painter|paint|painting|whitewash|wall)\b/i.test(raw)) {
+    category = 'Painter';
+  } else if (/\b(appliance|fridge|refrigerator|washing\s*machine|microwave|tv|oven|ro)\b/i.test(lower)) {
+    category = 'Appliance Repair';
+  } else if (/ट्यूटर|\b(tutor|tuition|teacher|math|maths|physics|chemistry|coding|study)\b/i.test(raw)) {
+    category = 'Tutor';
+  }
+
+  const nameMatch =
+    raw.match(/\bbook\s+(?:with\s+)?([a-z]+(?:\s+[a-z]+)?)/i) ||
+    raw.match(/([a-z]+(?:\s+[a-z]+)?)\s+ko\s+book/i);
+  const candidateName = nameMatch?.[1]?.trim() || '';
+  const genericWords = new Set([
+    'a',
+    'an',
+    'the',
+    'first',
+    'top',
+    'best',
+    'one',
+    'now',
+    'today',
+    'tonight',
+    'electrician',
+    'plumber',
+    'carpenter',
+    'cleaner',
+    'painter',
+    'tutor',
+    'ac',
+    'service',
+    'provider',
+    'ek',
+  ]);
+  const providerName =
+    candidateName && !genericWords.has(candidateName.toLowerCase())
+      ? candidateName
+      : null;
+
+  return {
+    category,
+    time,
+    action,
+    emergency,
+    serviceType,
+    providerName,
+    detectedLanguage,
+    searchQuery: providerName || (category !== 'All' ? category : raw),
+    parserSource: 'local-nlp',
+  };
+};
+
+const callOpenAiVoiceParser = async ({ command, language }) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  const model = process.env.OPENAI_TEXT_MODEL || 'gpt-4o-mini';
+
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      response_format: { type: 'json_object' },
+      max_tokens: 220,
+      temperature: 0.1,
+      messages: [
+        { role: 'system', content: VOICE_COMMAND_PROMPT },
+        {
+          role: 'user',
+          content: `Language hint: ${language || 'auto'}. Voice transcript: "${command}"`,
+        },
+      ],
+    }),
+  });
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.error?.message || `OpenAI returned HTTP ${res.status}`);
+  }
+  return {
+    raw: parseAiJson(payload.choices?.[0]?.message?.content),
+    provider: `openai:${model}`,
+  };
+};
+
+const callGeminiVoiceParser = async ({ command, language }) => {
+  const apiKey = process.env.GEMINI_API_KEY;
+  const model = process.env.GEMINI_TEXT_MODEL || 'gemini-2.0-flash';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            {
+              text: `${VOICE_COMMAND_PROMPT}\nLanguage hint: ${
+                language || 'auto'
+              }\nVoice transcript: "${command}"`,
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.1,
+      },
+    }),
+  });
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.error?.message || `Gemini returned HTTP ${res.status}`);
+  }
+  return {
+    raw: parseAiJson(payload.candidates?.[0]?.content?.parts?.[0]?.text),
+    provider: `gemini:${model}`,
+  };
+};
+
+const buildVoiceReplyText = ({ category, time, count, lang, action, emergency }) => {
+  const isHindi = lang === 'hi';
+  const timeLabelsEn = {
+    Night: 'for tonight',
+    Evening: 'for this evening',
+    Afternoon: 'for this afternoon',
+    Morning: 'for this morning',
+    Any: '',
+  };
+  const timeLabelsHi = {
+    Night: 'आज रात के लिए',
+    Evening: 'आज शाम के लिए',
+    Afternoon: 'दोपहर के लिए',
+    Morning: 'सुबह के लिए',
+    Any: '',
+  };
+
+  if (action === 'Clear') {
+    return isHindi
+      ? 'फ़िल्टर हटा दिए गए हैं। अब सभी उपलब्ध सेवा प्रदाता दिख रहे हैं।'
+      : 'Cleared all filters. Showing all available providers near you.';
+  }
+
+  const catSingular = category === 'All' ? 'service provider' : category.toLowerCase();
+  const catPlural =
+    category === 'All'
+      ? 'service providers'
+      : category.endsWith('s')
+      ? category.toLowerCase()
+      : `${category.toLowerCase()}s`;
+
+  if (count === 0) {
+    const windowEn = timeLabelsEn[time] ? ` ${timeLabelsEn[time]}` : '';
+    const windowHi = timeLabelsHi[time] ? ` ${timeLabelsHi[time]}` : '';
+    return isHindi
+      ? `माफ़ कीजिए, अभी${windowHi} कोई ${category === 'All' ? 'सेवा प्रदाता' : category} उपलब्ध नहीं मिला।`
+      : `I couldn't find any ${catPlural} available${windowEn}. Try expanding your distance or clearing the time filter.`;
+  }
+
+  if (action === 'Book') {
+    return isHindi
+      ? `${count} ${category === 'All' ? 'प्रदाता' : category} मिले हैं। बुकिंग फॉर्म खोला जा रहा है।`
+      : `Sure, I found ${count} matching ${count === 1 ? catSingular : catPlural} and opened booking for you.`;
+  }
+
+  if (isHindi) {
+    const windowHi = timeLabelsHi[time] ? `${timeLabelsHi[time]} ` : '';
+    const emergencyNote = emergency ? 'इमरजेंसी ' : '';
+    return `ज़रूर, ${windowHi}${count} ${emergencyNote}${
+      category === 'All' ? 'सेवा प्रदाता' : category
+    } उपलब्ध हैं। आप किसे बुक करना चाहेंगे?`;
+  }
+
+  const windowEn = timeLabelsEn[time] ? ` ${timeLabelsEn[time]}` : '';
+  const emergencyNote = emergency ? 'emergency ' : '';
+  return `Sure, I found ${count} ${emergencyNote}${
+    count === 1 ? catSingular : catPlural
+  } available${windowEn}. Which one would you like to book?`;
+};
+
+const countMatchingProvidersForIntent = async ({
+  category,
+  time,
+  emergency,
+  providerName,
+}) => {
+  try {
+    const settings = await getPlatformSettings();
+    const userFilter = {
+      role: 'provider',
+      isVerified: true,
+      isAvailable: { $ne: false },
+    };
+    if (settings.requireKycForServices) {
+      userFilter.$or = [{ kycStatus: 'Verified' }, { isIdentityVerified: true }];
+    }
+    if (emergency) {
+      userFilter.isEmergencyAvailable = true;
+    }
+
+    const serviceQuery = {};
+    if (category && category !== 'All' && category !== 'Remote Support') {
+      serviceQuery.category = new RegExp(`^${category}$`, 'i');
+    }
+
+    const [providersList, servicesList] = await Promise.all([
+      User.find(userFilter).select(
+        'name isEmergencyAvailable availabilityStartHour availabilityEndHour availableTimeSlots'
+      ),
+      Service.find(serviceQuery).select('provider category availableTimeSlots availabilityStartHour availabilityEndHour isEmergencyAvailable remoteConsultationEnabled'),
+    ]);
+
+    const providerMap = new Map(providersList.map((p) => [p._id.toString(), p]));
+    const matchedProviders = [];
+    const seenIds = new Set();
+
+    for (const svc of servicesList) {
+      const prov = providerMap.get(svc.provider.toString());
+      if (!prov || seenIds.has(prov._id.toString())) continue;
+
+      if (providerName && !prov.name.toLowerCase().includes(providerName.toLowerCase())) {
+        continue;
+      }
+
+      if (category === 'Remote Support' && svc.remoteConsultationEnabled === false) {
+        continue;
+      }
+
+      const candidateSchedule = {
+        availabilityStartHour: svc.availabilityStartHour ?? prov.availabilityStartHour ?? 9,
+        availabilityEndHour: svc.availabilityEndHour ?? prov.availabilityEndHour ?? 18,
+        availableTimeSlots:
+          Array.isArray(svc.availableTimeSlots) && svc.availableTimeSlots.length > 0
+            ? svc.availableTimeSlots
+            : prov.availableTimeSlots || [],
+        isEmergencyAvailable: Boolean(prov.isEmergencyAvailable || svc.isEmergencyAvailable),
+      };
+
+      if (!matchesTimeWindow(candidateSchedule, time)) continue;
+
+      seenIds.add(prov._id.toString());
+      matchedProviders.push({ id: prov._id.toString(), name: prov.name, category: svc.category });
+    }
+
+    return { count: matchedProviders.length, preview: matchedProviders.slice(0, 5) };
+  } catch {
+    return { count: 0, preview: [] };
+  }
+};
+
+/**
+ * @desc    Parse natural voice search/booking command (Hindi/English) via LLM + fallback NLP
+ * @route   POST /api/ai/process-command
+ * @access  Public
+ */
+const processVoiceCommand = async (req, res) => {
+  try {
+    const command = String(req.body?.command || req.body?.text || '').trim();
+    const language = String(req.body?.language || 'auto').trim();
+
+    if (!command || command.length < 2) {
+      return res.status(400).json({
+        code: 'EMPTY_COMMAND',
+        message: 'Please speak or enter a voice command first.',
+      });
+    }
+
+    const localFallback = parseVoiceCommandLocally(command, language);
+    let parsedRaw = localFallback;
+    let parserProvider = 'local-nlp';
+
+    if (customCommandParser) {
+      const outcome = await customCommandParser({ command, language });
+      parsedRaw = parseAiJson(outcome?.raw || outcome);
+      parserProvider = outcome?.provider || 'custom-parser';
+    } else if (process.env.GEMINI_API_KEY) {
+      try {
+        const outcome = await callGeminiVoiceParser({ command, language });
+        parsedRaw = outcome.raw;
+        parserProvider = outcome.provider;
+      } catch {
+        parsedRaw = localFallback;
+        parserProvider = 'local-nlp-fallback';
+      }
+    } else if (process.env.OPENAI_API_KEY) {
+      try {
+        const outcome = await callOpenAiVoiceParser({ command, language });
+        parsedRaw = outcome.raw;
+        parserProvider = outcome.provider;
+      } catch {
+        parsedRaw = localFallback;
+        parserProvider = 'local-nlp-fallback';
+      }
+    }
+
+    const category = normalizeVoiceCategory(parsedRaw?.category, command);
+    const time = normalizeTimeWindow(parsedRaw?.time || localFallback.time);
+    const action = ['Search', 'Book', 'Clear'].includes(parsedRaw?.action)
+      ? parsedRaw.action
+      : localFallback.action;
+    const emergency =
+      typeof parsedRaw?.emergency === 'boolean'
+        ? parsedRaw.emergency
+        : localFallback.emergency;
+    const detectedLanguage =
+      language === 'hi' || language === 'hi-IN'
+        ? 'hi'
+        : language === 'en' || language === 'en-IN' || language === 'en-US'
+        ? 'en'
+        : ['hi', 'en'].includes(parsedRaw?.detectedLanguage)
+        ? parsedRaw.detectedLanguage
+        : localFallback.detectedLanguage;
+
+    const intent = {
+      category,
+      time,
+      action,
+      emergency,
+      serviceType:
+        parsedRaw?.serviceType ||
+        (category === 'Remote Support' ? 'Remote Support' : null),
+      providerName: parsedRaw?.providerName || localFallback.providerName || null,
+      detectedLanguage,
+      searchQuery: parsedRaw?.searchQuery || localFallback.searchQuery,
+    };
+
+    const { count, preview } = await countMatchingProvidersForIntent(intent);
+    const replyText = buildVoiceReplyText({
+      category: intent.category,
+      time: intent.time,
+      count,
+      lang: intent.detectedLanguage,
+      action: intent.action,
+      emergency: intent.emergency,
+    });
+
+    return res.status(200).json({
+      command,
+      intent,
+      matchedCount: count,
+      matchedProvidersPreview: preview,
+      replyText,
+      speechLang: intent.detectedLanguage === 'hi' ? 'hi-IN' : 'en-IN',
+      meta: { parserProvider },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      code: 'VOICE_PARSE_ERROR',
+      message: error.message || 'Unable to process voice command.',
+    });
+  }
+};
+
 module.exports = {
   diagnosePhoto,
+  processVoiceCommand,
+  parseVoiceCommandLocally,
   setVisionAnalyzer,
   resetVisionAnalyzer,
+  setCommandParser,
+  resetCommandParser,
   normalizeRecommendedCategory,
   DIAGNOSIS_PROMPT,
+  VOICE_COMMAND_PROMPT,
 };

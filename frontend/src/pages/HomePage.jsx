@@ -15,10 +15,14 @@ import {
   Sparkles,
   Crown,
   Zap,
+  Mic,
+  Volume2,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Navbar from '../components/organisms/Navbar';
 import ServerDownFallback from '../components/ServerDownFallback';
+import VoiceAssistantModal from '../components/organisms/VoiceAssistantModal';
+import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import { useAuth } from '../context/AuthContext';
 import { getDashboardByRole } from '../components/ProtectedRoute';
 import { SERVICE_CATEGORIES } from '../constants/categories';
@@ -32,8 +36,11 @@ export default function HomePage() {
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
+  const [timeFilter, setTimeFilter] = useState('Any');
   const [emergencyOnly, setEmergencyOnly] = useState(false);
   const [mappedCategory, setMappedCategory] = useState(null);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [voiceSummary, setVoiceSummary] = useState(null);
   const [providers, setProviders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [serverDown, setServerDown] = useState(false);
@@ -52,6 +59,7 @@ export default function HomePage() {
             lng: userCoords[0],
             ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
             ...(emergencyOnly ? { emergency: 'true' } : {}),
+            ...(timeFilter !== 'Any' ? { time: timeFilter } : {}),
           },
         }
       );
@@ -65,7 +73,7 @@ export default function HomePage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedCategory, searchTerm, emergencyOnly, userCoords[0], userCoords[1]]);
+  }, [selectedCategory, searchTerm, emergencyOnly, timeFilter, userCoords[0], userCoords[1]]);
 
   useEffect(() => {
     const timer = setTimeout(fetchProviders, 200);
@@ -112,7 +120,7 @@ export default function HomePage() {
               {t('heroSubtitle')}
             </p>
 
-            {/* Real-Time Smart Search Bar + Emergency Toggle */}
+            {/* Real-Time Smart Search Bar + AI Voice Mic + Emergency Toggle */}
             <div className="mt-8 max-w-xl mx-auto space-y-3">
               <div className="relative">
                 <Search className="w-5 h-5 text-slate-400 dark:text-slate-500 absolute left-4 top-3.5 pointer-events-none" />
@@ -120,9 +128,18 @@ export default function HomePage() {
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder='Try smart search (e.g., "Fan repair", "Pipe leak", "AC")...'
-                  className="w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl text-sm text-slate-900 dark:text-slate-100 shadow-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 transition"
+                  placeholder='Try smart search or tap mic (e.g. "Raat ke liye electrician")...'
+                  className="w-full pl-12 pr-14 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl text-sm text-slate-900 dark:text-slate-100 shadow-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 transition"
                 />
+                <button
+                  type="button"
+                  data-testid="home-voice-mic-btn"
+                  onClick={() => setVoiceModalOpen(true)}
+                  title="Search by Voice (Hindi / English)"
+                  className="absolute right-2.5 top-2 p-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition"
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
               </div>
 
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -139,6 +156,17 @@ export default function HomePage() {
                   {emergencyOnly ? 'Emergency Service Only: ON' : 'Urgent / Emergency Filter'}
                 </button>
 
+                {timeFilter !== 'Any' && (
+                  <button
+                    type="button"
+                    onClick={() => setTimeFilter('Any')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 px-3 py-1.5 rounded-full"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    Time: {timeFilter} ×
+                  </button>
+                )}
+
                 {searchTerm.trim() && mappedCategory && (
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-3 py-1.5 rounded-full">
                     <Sparkles className="w-3.5 h-3.5" />
@@ -146,6 +174,26 @@ export default function HomePage() {
                   </span>
                 )}
               </div>
+
+              {voiceSummary && (
+                <div className="flex items-center justify-between gap-2 text-left text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 px-4 py-2.5 rounded-xl">
+                  <div className="flex items-center gap-2">
+                    <Volume2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>{voiceSummary.replyText}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      speakVoiceFeedback(voiceSummary.replyText, {
+                        lang: voiceSummary.speechLang || 'en-IN',
+                      })
+                    }
+                    className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline shrink-0"
+                  >
+                    Replay
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -420,6 +468,33 @@ export default function HomePage() {
           </div>
         </section>
       </main>
+
+      <VoiceAssistantModal
+        isOpen={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        onApplyVoiceResult={(data) => {
+          const intent = data?.intent || {};
+          if (intent.action === 'Clear') {
+            setSelectedCategory('All');
+            setTimeFilter('Any');
+            setEmergencyOnly(false);
+            setSearchTerm('');
+            setVoiceSummary(null);
+            return;
+          }
+
+          setSelectedCategory(intent.category || 'All');
+          setTimeFilter(intent.time || 'Any');
+          setEmergencyOnly(Boolean(intent.emergency));
+          setSearchTerm(intent.providerName ? intent.providerName : '');
+          setVoiceSummary({
+            command: data.command,
+            replyText: data.replyText,
+            speechLang: data.speechLang,
+            intent,
+          });
+        }}
+      />
     </div>
   );
 }
