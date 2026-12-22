@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { useTranslation } from 'react-i18next';
 import api from '../api/axios';
 import DashboardLayout from '../components/organisms/DashboardLayout';
 import TransactionsSection from '../components/organisms/TransactionsSection';
@@ -34,6 +35,7 @@ import { STATUS_STYLES, ESCROW_STYLES } from '../constants/categories';
 import { isBackendUnavailableError } from '../utils/validators';
 
 export default function AdminDashboard() {
+  const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState('all');
   const [stats, setStats] = useState({
     totalUsers: 0,
@@ -291,10 +293,10 @@ export default function AdminDashboard() {
   const openFraudCount = fraudAlerts.filter((a) => a.status === 'Open').length;
 
   const navItems = [
-    { id: 'all', label: 'Overview', icon: LayoutDashboard },
+    { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
     {
       id: 'disputes',
-      label: `Dispute Center (${openDisputesCount + openFraudCount})`,
+      label: `${t('navDisputeCenter')} (${openDisputesCount + openFraudCount})`,
       icon: ShieldAlert,
     },
     {
@@ -309,7 +311,7 @@ export default function AdminDashboard() {
     },
     { id: 'users', label: `Users (${users.length})`, icon: Users },
     { id: 'bookings', label: `Bookings (${bookings.length})`, icon: CalendarCheck },
-    { id: 'transactions', label: 'Transactions', icon: Wallet },
+    { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
   const showDisputeCenter = activeSection === 'all' || activeSection === 'disputes';
@@ -321,8 +323,8 @@ export default function AdminDashboard() {
 
   return (
     <DashboardLayout
-      title="Admin Dashboard"
-      subtitle="Approve providers, award Blue Tick IDs, manage users, and monitor Escrow bookings."
+      title={t('adminDashboardTitle')}
+      subtitle={t('adminDashboardSubtitle')}
       navItems={navItems}
       activeSection={activeSection}
       onSelectSection={setActiveSection}

@@ -1,6 +1,8 @@
 import { ShieldCheck, ShieldAlert } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 export default function TrustScoreBadge({ score = 80, compact = false }) {
+  const { t } = useTranslation();
   const numericScore = Math.max(0, Math.min(100, Math.round(Number(score ?? 80))));
 
   const toneClass =
@@ -21,7 +23,7 @@ export default function TrustScoreBadge({ score = 80, compact = false }) {
       }`}
     >
       <Icon className={compact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
-      <span>Trust: {numericScore}/100</span>
+      <span>{t('trustLabel', { defaultValue: 'Trust' })}: {numericScore}/100</span>
     </span>
   );
 }

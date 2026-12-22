@@ -326,11 +326,11 @@ export default function CustomerDashboard() {
   };
 
   const navItems = [
-    { id: 'all', label: 'Overview', icon: LayoutDashboard },
-    { id: 'ai-check', label: 'AI Smart Check', icon: Sparkles },
-    { id: 'find', label: 'Map & Providers', icon: Search },
-    { id: 'bookings', label: `My Bookings (${bookings.length})`, icon: CalendarCheck },
-    { id: 'transactions', label: 'Transactions', icon: Wallet },
+    { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'ai-check', label: t('navAiCheck'), icon: Sparkles },
+    { id: 'find', label: t('navMapProviders'), icon: Search },
+    { id: 'bookings', label: `${t('myBookingsTitle')} (${bookings.length})`, icon: CalendarCheck },
+    { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
   const showAiCheck = activeSection === 'all' || activeSection === 'ai-check';
@@ -347,8 +347,8 @@ export default function CustomerDashboard() {
 
   return (
     <DashboardLayout
-      title="Customer Dashboard"
-      subtitle="Explore nearby available providers, book slots with Escrow, and track live progress."
+      title={t('customerDashboardTitle')}
+      subtitle={t('customerDashboardSubtitle')}
       navItems={navItems}
       activeSection={activeSection}
       onSelectSection={setActiveSection}
@@ -388,7 +388,7 @@ export default function CustomerDashboard() {
             className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 text-xs font-bold"
           >
             <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Wallet Balance: ₹{user?.walletBalance ?? 0}</span>
+            <span>{t('walletBalance')}: ₹{user?.walletBalance ?? 0}</span>
           </div>
         </div>
 
@@ -403,8 +403,8 @@ export default function CustomerDashboard() {
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 mr-2">
-                    Find Nearby Available Providers
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 me-2">
+                    {t('findNearbyTitle')}
                   </h2>
                   <button
                     type="button"
@@ -420,7 +420,7 @@ export default function CustomerDashboard() {
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-3 py-1.5 rounded-xl transition"
                   >
                     <MapIcon className="w-3.5 h-3.5" />
-                    {showMap ? 'Hide Map' : 'Show Map'}
+                    {showMap ? t('hideMap') : t('showMap')}
                   </button>
                   <button
                     type="button"
@@ -432,7 +432,7 @@ export default function CustomerDashboard() {
                     }`}
                   >
                     <Zap className="w-3.5 h-3.5" />
-                    {emergencyOnly ? 'Emergency Filter: ON' : 'Emergency Filter'}
+                    {emergencyOnly ? t('emergencyFilterOn') : t('emergencyFilter')}
                   </button>
                 </div>
 
@@ -443,11 +443,11 @@ export default function CustomerDashboard() {
                     onChange={(e) => setTimeFilter(e.target.value)}
                     className="px-3 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300"
                   >
-                    <option value="Any">Any Time</option>
-                    <option value="Morning">Morning</option>
-                    <option value="Afternoon">Afternoon</option>
-                    <option value="Evening">Evening</option>
-                    <option value="Night">Night Available</option>
+                    <option value="Any">{t('anyTime')}</option>
+                    <option value="Morning">{t('morning')}</option>
+                    <option value="Afternoon">{t('afternoon')}</option>
+                    <option value="Evening">{t('evening')}</option>
+                    <option value="Night">{t('nightAvailable')}</option>
                   </select>
 
                   <select
@@ -470,20 +470,20 @@ export default function CustomerDashboard() {
                   </select>
 
                   <div className="relative w-full sm:w-72">
-                    <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-2.5 pointer-events-none" />
+                    <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute start-3.5 top-2.5 pointer-events-none" />
                     <input
                       type="text"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      placeholder='Smart search or tap mic...'
-                      className="w-full pl-10 pr-11 py-2 text-sm border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 transition"
+                      placeholder={t('smartSearchPlaceholder')}
+                      className="w-full ps-10 pe-11 py-2 text-sm border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 transition"
                     />
                     <button
                       type="button"
                       data-testid="voice-mic-btn"
                       onClick={() => setVoiceModalOpen(true)}
                       title="AI Voice Search (Hindi / English)"
-                      className="absolute right-2 top-1.5 p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-600 hover:text-white transition"
+                      className="absolute end-2 top-1.5 p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-600 hover:text-white transition"
                     >
                       <Mic className="w-4 h-4" />
                     </button>
@@ -564,7 +564,7 @@ export default function CustomerDashboard() {
                       }`}
                     >
                       <Icon className="w-4 h-4" />
-                      <span>{cat.name}</span>
+                      <span>{t(`categories.${cat.name}`, { defaultValue: cat.name })}</span>
                     </button>
                   );
                 })}
@@ -596,11 +596,13 @@ export default function CustomerDashboard() {
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                   {selectedCategory === 'All'
-                    ? 'Verified Service Providers'
-                    : `Verified ${selectedCategory}s`}
+                    ? t('verifiedProviders')
+                    : `${t('verifiedProviders')} — ${t(`categories.${selectedCategory}`, {
+                        defaultValue: selectedCategory,
+                      })}`}
                 </h2>
                 <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  {providers.length} available
+                  {providers.length} {t('available')}
                 </span>
               </div>
 
@@ -677,7 +679,9 @@ export default function CustomerDashboard() {
                                 )}
                               </div>
                               <span className="inline-block text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded mt-0.5">
-                                {provider.category}
+                                {t(`categories.${provider.category}`, {
+                                  defaultValue: provider.category,
+                                })}
                               </span>
                             </div>
                           </div>
@@ -727,7 +731,7 @@ export default function CustomerDashboard() {
                           to={`/providers/${provider._id}`}
                           className="py-2 px-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center transition"
                         >
-                          Profile
+                          {t('viewProfile')}
                         </Link>
                         <button
                           type="button"
@@ -739,7 +743,7 @@ export default function CustomerDashboard() {
                           <Zap className="w-3.5 h-3.5 shrink-0" />
                           {quickBookingId === (provider.serviceId || provider._id)
                             ? 'Booking...'
-                            : 'Quick Book'}
+                            : t('quickBook')}
                         </button>
                         <button
                           onClick={() => setBookingTarget(provider)}
@@ -761,7 +765,7 @@ export default function CustomerDashboard() {
           <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                My Bookings ({bookings.length})
+                {t('myBookingsTitle')} ({bookings.length})
               </h2>
             </div>
 
@@ -791,7 +795,7 @@ export default function CustomerDashboard() {
                               STATUS_STYLES[booking.status] || STATUS_STYLES.Pending
                             }`}
                           >
-                            {booking.status}
+                            {t(`statuses.${booking.status}`, { defaultValue: booking.status })}
                           </span>
                           <span
                             className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
@@ -933,7 +937,7 @@ export default function CustomerDashboard() {
                             className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition"
                           >
                             <Star className="w-3.5 h-3.5" />
-                            Rate Service
+                            {t('rateService')}
                           </button>
                         )}
 
@@ -953,7 +957,7 @@ export default function CustomerDashboard() {
                               className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/70 rounded-xl transition"
                             >
                               <ShieldAlert className="w-3.5 h-3.5" />
-                              Dispute Job
+                              {t('disputeJob')}
                             </button>
                           )}
 
@@ -974,8 +978,8 @@ export default function CustomerDashboard() {
                             >
                               <Video className="w-3.5 h-3.5" />
                               {booking.provider?.isAvailable === false
-                                ? 'Join Video Call (Provider Offline)'
-                                : 'Join Video Call'}
+                                ? `${t('joinVideoCall')} (Offline)`
+                                : t('joinVideoCall')}
                             </button>
                           )}
 
@@ -994,8 +998,8 @@ export default function CustomerDashboard() {
                             <MessageSquare className="w-3.5 h-3.5" />
                             <span>
                               {['Accepted', 'In Progress'].includes(booking.status)
-                                ? 'Message Provider'
-                                : 'Chat History'}
+                                ? t('messageProvider')
+                                : t('chatHistory')}
                             </span>
                             {unreadByBooking[booking._id] > 0 && (
                               <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold">

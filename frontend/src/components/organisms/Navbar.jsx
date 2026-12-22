@@ -9,16 +9,16 @@ import {
   Bell,
   Menu,
   X,
-  Globe,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { getDashboardByRole } from '../ProtectedRoute';
 import ThemeToggle from '../atoms/ThemeToggle';
 import InstallAppButton from '../atoms/InstallAppButton';
+import LanguageSwitcher from '../atoms/LanguageSwitcher';
 
 export default function Navbar() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { isAuthenticated, user, role, logout } = useAuth();
   const { notifications, unreadCount, markAllRead } = useSocket();
   const navigate = useNavigate();
@@ -30,12 +30,6 @@ export default function Navbar() {
     logout();
     setMobileOpen(false);
     navigate('/login');
-  };
-
-  const toggleLanguage = () => {
-    const next = i18n.language === 'hi' ? 'en' : 'hi';
-    i18n.changeLanguage(next);
-    localStorage.setItem('skillbridge_lang', next);
   };
 
   const toggleNotifications = () => {
@@ -66,16 +60,8 @@ export default function Navbar() {
           {/* Theme Switcher (Always Visible) */}
           <ThemeToggle />
 
-          {/* Language Switcher (EN / HI) */}
-          <button
-            type="button"
-            onClick={toggleLanguage}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-3 py-2 rounded-xl transition"
-            title="Switch Language"
-          >
-            <Globe className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-            <span>{i18n.language === 'hi' ? 'हिंदी' : 'EN'}</span>
-          </button>
+          {/* Multi-Language Globe Switcher (EN / HI / ES / AR + RTL) */}
+          <LanguageSwitcher />
 
           {isAuthenticated ? (
             <>
@@ -117,7 +103,7 @@ export default function Navbar() {
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 py-2 z-50">
+                  <div className="absolute end-0 mt-2 w-80 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 py-2 z-50">
                     <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                       <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         Live Notifications
@@ -185,14 +171,7 @@ export default function Navbar() {
 
           <ThemeToggle compact />
 
-          <button
-            type="button"
-            onClick={toggleLanguage}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 rounded-lg"
-          >
-            <Globe className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-            <span>{i18n.language === 'hi' ? 'HI' : 'EN'}</span>
-          </button>
+          <LanguageSwitcher compact />
 
           {isAuthenticated && (
             <button

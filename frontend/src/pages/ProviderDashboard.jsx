@@ -468,11 +468,11 @@ export default function ProviderDashboard() {
   };
 
   const navItems = [
-    { id: 'all', label: 'Overview', icon: LayoutDashboard },
-    { id: 'requests', label: `Requests (${pendingRequests.length})`, icon: Clock },
-    { id: 'profile', label: `Services (${myServices.length})`, icon: Settings },
-    { id: 'kyc', label: 'Identity Verification', icon: BadgeCheck },
-    { id: 'transactions', label: 'Transactions', icon: Wallet },
+    { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'requests', label: `${t('navRequests')} (${pendingRequests.length})`, icon: Clock },
+    { id: 'profile', label: `${t('navServices')} (${myServices.length})`, icon: Settings },
+    { id: 'kyc', label: t('navIdentityVerification'), icon: BadgeCheck },
+    { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
   const showRequests = activeSection === 'all' || activeSection === 'requests';
@@ -498,8 +498,8 @@ export default function ProviderDashboard() {
 
   return (
     <DashboardLayout
-      title="Service Provider Dashboard"
-      subtitle="Toggle availability, verify 4-digit start codes, and manage Escrow-backed jobs."
+      title={t('providerDashboardTitle')}
+      subtitle={t('providerDashboardSubtitle')}
       navItems={navItems}
       activeSection={activeSection}
       onSelectSection={setActiveSection}
