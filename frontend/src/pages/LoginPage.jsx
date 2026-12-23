@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LogIn } from 'lucide-react';
+import { LogIn, Fingerprint, ShieldCheck, KeyRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Navbar from '../components/organisms/Navbar';
 import FormField from '../components/molecules/FormField';
@@ -10,13 +10,16 @@ import { getDashboardByRole } from '../components/ProtectedRoute';
 import { validateLoginForm, isBackendUnavailableError } from '../utils/validators';
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, completeTwoFactorLogin, loginWithPasskey } = useAuth();
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [twoFactorState, setTwoFactorState] = useState(null);
+  const [totpCode, setTotpCode] = useState('');
 
   const handleChange = (e) => {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -35,13 +38,55 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-      const user = await login(formData.email, formData.password);
-      toast.success(`Welcome back, ${user.name}!`);
-      navigate(getDashboardByRole(user.role), { replace: true });
+      const result = await login(formData.email, formData.password);
+      if (result?.requiresTwoFactor) {
+        setTwoFactorState({ tempToken: result.tempToken, message: result.message });
+        toast('Admin 2FA required — enter your 6-digit Authenticator code.');
+        return;
+      }
+      toast.success(`Welcome back, ${result.name}!`);
+      navigate(getDashboardByRole(result.role), { replace: true });
     } catch (err) {
       const msg = isBackendUnavailableError(err)
         ? 'Backend server is unreachable. Please start the server and try again.'
         : err.response?.data?.message || 'Login failed. Check your credentials.';
+      setServerError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePasskeyLogin = async () => {
+    setServerError('');
+    setPasskeyLoading(true);
+    try {
+      const user = await loginWithPasskey(formData.email);
+      toast.success(`Verified via Biometrics! Welcome, ${user.name}!`);
+      navigate(getDashboardByRole(user.role), { replace: true });
+    } catch (err) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Passkey prompt cancelled or not registered. Use Email & Password fallback below.';
+      setServerError(msg);
+      toast.error(msg);
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
+
+  const handleVerifyTwoFactor = async (e) => {
+    e.preventDefault();
+    if (!twoFactorState?.tempToken) return;
+    setServerError('');
+    setSubmitting(true);
+    try {
+      const user = await completeTwoFactorLogin(twoFactorState.tempToken, totpCode.trim());
+      toast.success(`2FA verified! Welcome back, ${user.name}!`);
+      navigate(getDashboardByRole(user.role), { replace: true });
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Invalid 6-digit Authenticator code.';
       setServerError(msg);
       toast.error(msg);
     } finally {
@@ -76,6 +121,44 @@ export default function LoginPage() {
             </div>
           )}
 
+          {twoFactorState ? (
+            <form data-testid="admin-2fa-step" onSubmit={handleVerifyTwoFactor} className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-xs text-indigo-800 dark:text-indigo-200 flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span>{twoFactorState.message}</span>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  6-Digit Authenticator Code
+                </label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  required
+                  data-testid="login-2fa-code-input"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  placeholder="000000"
+                  className="w-full px-3.5 py-2.5 text-center font-mono text-lg tracking-widest rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTwoFactorState(null);
+                    setTotpCode('');
+                  }}
+                  className="px-4 py-2.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700"
+                >
+                  Back
+                </button>
+                <Button type="submit" disabled={submitting} className="flex-1">
+                  {submitting ? 'Verifying 2FA...' : 'Verify & Sign In'}
+                </Button>
+              </div>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
               <FormField
@@ -110,7 +193,28 @@ export default function LoginPage() {
             <Button type="submit" disabled={submitting} className="w-full">
               {submitting ? 'Logging in...' : 'Login'}
             </Button>
+
+            <div className="relative py-1 flex items-center gap-3">
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Or Passwordless
+              </span>
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            </div>
+
+            <button
+              type="button"
+              data-testid="passkey-login-btn"
+              onClick={handlePasskeyLogin}
+              disabled={passkeyLoading}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-sm font-bold transition disabled:opacity-60"
+            >
+              <Fingerprint className="w-4 h-4" />
+              <span>{passkeyLoading ? 'Scanning Biometrics...' : 'Login with Passkey'}</span>
+              <ShieldCheck className="w-4 h-4 text-emerald-500" />
+            </button>
           </form>
+          )}
 
           {/* Seeded Demo Quick Fill */}
           <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800">

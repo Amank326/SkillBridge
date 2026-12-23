@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { UserPlus, Crosshair } from 'lucide-react';
+import { UserPlus, Crosshair, Fingerprint, ShieldCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Navbar from '../components/organisms/Navbar';
 import FormField from '../components/molecules/FormField';
@@ -10,8 +10,11 @@ import { getDashboardByRole } from '../components/ProtectedRoute';
 import { validateSignupForm, isBackendUnavailableError } from '../utils/validators';
 
 export default function SignupPage() {
-  const { signup } = useAuth();
+  const { signup, registerPasskey } = useAuth();
   const navigate = useNavigate();
+
+  const [createdUser, setCreatedUser] = useState(null);
+  const [enrollingPasskey, setEnrollingPasskey] = useState(false);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -84,7 +87,7 @@ export default function SignupPage() {
         },
       });
       toast.success('Account created successfully!');
-      navigate(getDashboardByRole(user.role), { replace: true });
+      setCreatedUser(user);
     } catch (err) {
       const msg = isBackendUnavailableError(err)
         ? 'Backend server is unreachable. Please start the server and try again.'
@@ -93,6 +96,24 @@ export default function SignupPage() {
       toast.error(msg);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleEnrollPasskey = async () => {
+    if (!createdUser) return;
+    setEnrollingPasskey(true);
+    try {
+      await registerPasskey(`${createdUser.name}'s Biometric Passkey`);
+      toast.success('Fingerprint / FaceID Passkey enabled!');
+      navigate(getDashboardByRole(createdUser.role), { replace: true });
+    } catch (err) {
+      toast.error(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Biometric setup cancelled or unavailable — you can add it later in Security.'
+      );
+    } finally {
+      setEnrollingPasskey(false);
     }
   };
 
@@ -118,6 +139,39 @@ export default function SignupPage() {
             </div>
           )}
 
+          {createdUser ? (
+            <div data-testid="signup-passkey-prompt" className="space-y-4 text-center py-2">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-600 flex items-center justify-center mx-auto">
+                <Fingerprint className="w-7 h-7" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">
+                  Want to enable Fingerprint / FaceID login?
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Replace passwords on this device with hardware-backed WebAuthn biometric security.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="enable-passkey-btn"
+                disabled={enrollingPasskey}
+                onClick={handleEnrollPasskey}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-bold shadow-sm transition"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                {enrollingPasskey ? 'Waiting for Biometric Scanner...' : 'Enable Biometric Passkey'}
+              </button>
+              <button
+                type="button"
+                data-testid="skip-passkey-btn"
+                onClick={() => navigate(getDashboardByRole(createdUser.role), { replace: true })}
+                className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+              >
+                Skip for Now & Continue to Dashboard
+              </button>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
               <FormField
@@ -220,6 +274,7 @@ export default function SignupPage() {
               {submitting ? 'Creating account...' : 'Sign Up'}
             </Button>
           </form>
+          )}
 
           <p className="text-center text-sm text-slate-600 dark:text-slate-300 mt-6">
             Already have an account?{' '}

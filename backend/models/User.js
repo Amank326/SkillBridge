@@ -214,6 +214,46 @@ const userSchema = new mongoose.Schema(
       txHash: { type: String, default: '' },
       blockIndex: { type: Number, default: null },
     },
+    passkeys: {
+      type: [
+        {
+          credentialID: { type: String, required: true },
+          publicKey: { type: String, required: true },
+          counter: { type: Number, default: 0 },
+          deviceType: { type: String, default: 'singleDevice' },
+          backedUp: { type: Boolean, default: false },
+          transports: { type: [String], default: [] },
+          deviceName: { type: String, default: 'Biometric Passkey Device' },
+          createdAt: { type: Date, default: Date.now },
+          lastUsedAt: { type: Date, default: null },
+        },
+      ],
+      default: [],
+    },
+    currentWebAuthnChallenge: {
+      type: String,
+      default: '',
+      select: false,
+    },
+    currentChallengeExpiresAt: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+    twoFactorEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    twoFactorSecret: {
+      type: String,
+      default: '',
+      select: false,
+    },
+    twoFactorTempSecret: {
+      type: String,
+      default: '',
+      select: false,
+    },
   },
   { timestamps: true }
 );

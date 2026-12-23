@@ -19,6 +19,7 @@ import CustomerDashboard from './pages/CustomerDashboard';
 import ProviderDashboard from './pages/ProviderDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import TransparencyPage from './pages/TransparencyPage';
+import SecurityDashboard from './pages/SecurityDashboard';
 
 function ThemedToaster() {
   const { isDark } = useTheme();
@@ -61,6 +62,15 @@ export default function App() {
                   element={
                     <ProtectedRoute allowedRoles={['customer', 'provider', 'admin']}>
                       <ProfilePage />
+                    </ProtectedRoute>
+                  }
+                />
+
+                <Route
+                  path="/security"
+                  element={
+                    <ProtectedRoute allowedRoles={['customer', 'provider', 'admin']}>
+                      <SecurityDashboard />
                     </ProtectedRoute>
                   }
                 />

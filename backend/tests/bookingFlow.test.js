@@ -15,6 +15,7 @@ const Notification = require('../models/Notification');
 const SearchLog = require('../models/SearchLog');
 const Message = require('../models/Message');
 const SmartDevice = require('../models/SmartDevice');
+const speakeasy = require('speakeasy');
 const { setVisionAnalyzer, resetVisionAnalyzer } = require('../controllers/aiController');
 
 let mongod;
@@ -2009,5 +2010,133 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
 
     // Restore original review cleanly
     await Review.updateOne({ _id: reviewId }, { $set: { rating: 5, comment: originalComment } });
+  });
+
+  it('21. WebAuthn Passkey challenges, Trusted Devices security dashboard, and Admin TOTP 2FA fallback', async () => {
+    // 1. Authenticated customer generates WebAuthn Passkey registration challenge
+    const regChallengeRes = await api('/auth/register-challenge', {
+      method: 'POST',
+      token: customerToken,
+      body: { deviceName: 'Test Pixel Passkey' },
+    });
+    assert.equal(regChallengeRes.status, 200);
+    assert.ok(regChallengeRes.data.options?.challenge);
+    assert.ok(regChallengeRes.data.options?.rp?.id);
+    assert.equal(regChallengeRes.data.options?.authenticatorSelection?.residentKey, 'required');
+
+    // 2. Discoverable Passkey login challenge works without email; unknown email returns 404
+    const discoverableRes = await api('/auth/login-challenge', { method: 'POST', body: {} });
+    assert.equal(discoverableRes.status, 200);
+    assert.ok(discoverableRes.data.options?.challenge);
+    assert.ok(discoverableRes.data.challengeToken);
+
+    const noPasskeyEmailRes = await api('/auth/login-challenge', {
+      method: 'POST',
+      body: { email: 'aarav.customer@skillbridge.com' },
+    });
+    assert.equal(noPasskeyEmailRes.status, 404);
+
+    // Tampered assertion payload rejected cleanly
+    const badVerify = await api('/auth/login-verify', {
+      method: 'POST',
+      body: {
+        challengeToken: discoverableRes.data.challengeToken,
+        response: { id: 'nonexistent-cred-id', response: {} },
+      },
+    });
+    assert.equal(badVerify.status, 404);
+
+    // 3. Trusted Devices Security Overview + Revoke Passkey verification
+    const customerUser = await User.findOne({ role: 'customer' });
+    customerUser.passkeys.push({
+      credentialID: 'cred_test_public_only_123',
+      publicKey: Buffer.from('mock_cose_public_key_bytes').toString('base64url'),
+      counter: 1,
+      deviceType: 'multiDevice',
+      backedUp: true,
+      deviceName: 'Pixel Fingerprint',
+    });
+    await customerUser.save();
+
+    const custLoginForSec = await api('/auth/login', {
+      method: 'POST',
+      body: { email: customerUser.email, password: 'password123' },
+    });
+    const secToken = custLoginForSec.data.token || customerToken;
+    const secOverview = await api('/auth/security', { token: secToken });
+    assert.equal(secOverview.status, 200);
+    assert.ok(
+      secOverview.data.passkeys.some((p) => p.credentialID === 'cred_test_public_only_123')
+    );
+    // Ensure private key is never stored or leaked in API response
+    assert.equal(secOverview.data.passkeys[0].privateKey, undefined);
+
+    const revokePk = await api('/auth/passkeys/cred_test_public_only_123', {
+      method: 'DELETE',
+      token: secToken,
+    });
+    assert.equal(revokePk.status, 200);
+    assert.equal(
+      revokePk.data.passkeys.some((p) => p.credentialID === 'cred_test_public_only_123'),
+      false
+    );
+
+    // 4. Admin Authenticator App (TOTP 2FA) Setup -> Enforce -> Login 2FA -> Disable
+    const setup2fa = await api('/auth/2fa/setup', { method: 'POST', token: adminToken });
+    assert.equal(setup2fa.status, 200);
+    assert.ok(setup2fa.data.manualKey);
+    assert.ok(setup2fa.data.qrCodeDataUrl.startsWith('data:image/png;base64,'));
+
+    // Reject wrong 6-digit code
+    const wrongSetupVerify = await api('/auth/2fa/verify-setup', {
+      method: 'POST',
+      token: adminToken,
+      body: { code: '000000' },
+    });
+    assert.equal(wrongSetupVerify.status, 400);
+
+    // Generate valid live TOTP token and activate 2FA
+    const liveCode = speakeasy.totp({
+      secret: setup2fa.data.manualKey,
+      encoding: 'base32',
+    });
+    const confirm2fa = await api('/auth/2fa/verify-setup', {
+      method: 'POST',
+      token: adminToken,
+      body: { code: liveCode },
+    });
+    assert.equal(confirm2fa.status, 200);
+    assert.equal(confirm2fa.data.twoFactorEnabled, true);
+
+    // Admin login now requires 2FA step before issuing full JWT
+    const adminDoc = await User.findOne({ role: 'admin' });
+    const adminFirstStep = await api('/auth/login', {
+      method: 'POST',
+      body: { email: adminDoc.email, password: 'password123' },
+    });
+    assert.equal(adminFirstStep.status, 200);
+    assert.equal(adminFirstStep.data.requiresTwoFactor, true);
+    assert.equal(adminFirstStep.data.token, undefined);
+
+    // Complete 2FA login using tempToken + Authenticator code
+    const step2Code = speakeasy.totp({
+      secret: setup2fa.data.manualKey,
+      encoding: 'base32',
+    });
+    const adminSecondStep = await api('/auth/login/2fa', {
+      method: 'POST',
+      body: { tempToken: adminFirstStep.data.tempToken, code: step2Code },
+    });
+    assert.equal(adminSecondStep.status, 200);
+    assert.ok(adminSecondStep.data.token);
+
+    // Cleanly disable 2FA
+    const disableRes = await api('/auth/2fa/disable', {
+      method: 'POST',
+      token: adminSecondStep.data.token,
+      body: { code: step2Code },
+    });
+    assert.equal(disableRes.status, 200);
+    assert.equal(disableRes.data.twoFactorEnabled, false);
   });
 });

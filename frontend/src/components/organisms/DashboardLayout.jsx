@@ -12,6 +12,7 @@ import {
   X,
   Crown,
   Blocks,
+  Fingerprint,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -146,6 +147,16 @@ export default function DashboardLayout({
             >
               <Blocks className="w-4 h-4 shrink-0" />
               <span>Trust Ledger</span>
+            </Link>
+
+            <Link
+              to="/security"
+              data-testid="sidebar-security-link"
+              onClick={() => setMobileNavOpen(false)}
+              className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition"
+            >
+              <Fingerprint className="w-4 h-4 shrink-0" />
+              <span>Security &amp; Passkeys</span>
             </Link>
           </nav>
 

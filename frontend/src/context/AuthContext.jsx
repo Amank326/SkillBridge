@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { startRegistration, startAuthentication } from '@simplewebauthn/browser';
 import api from '../api/axios';
 
 const AuthContext = createContext(null);
@@ -52,10 +53,55 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('user', JSON.stringify(updatedUser));
   }, []);
 
-  const login = async (email, password) => {
-    const { data } = await api.post('/auth/login', { email, password });
+  const login = async (email, password, totpCode) => {
+    const { data } = await api.post('/auth/login', { email, password, totpCode });
+    if (data.requiresTwoFactor) {
+      return {
+        requiresTwoFactor: true,
+        tempToken: data.tempToken,
+        message: data.message,
+      };
+    }
     saveSession(data.token, data.user);
     return data.user;
+  };
+
+  const completeTwoFactorLogin = async (tempToken, code) => {
+    const { data } = await api.post('/auth/login/2fa', { tempToken, code });
+    saveSession(data.token, data.user);
+    return data.user;
+  };
+
+  const registerPasskey = async (deviceName) => {
+    const { data: challengeData } = await api.post('/auth/register-challenge', {
+      deviceName,
+    });
+    const attestationResponse = await startRegistration({
+      optionsJSON: challengeData.options,
+    });
+    const { data: verifyData } = await api.post('/auth/register-verify', {
+      response: attestationResponse,
+      deviceName,
+    });
+    if (verifyData.user) {
+      updateUser(verifyData.user);
+    }
+    return verifyData;
+  };
+
+  const loginWithPasskey = async (email = '') => {
+    const { data: challengeData } = await api.post('/auth/login-challenge', {
+      email: email.trim() || undefined,
+    });
+    const assertionResponse = await startAuthentication({
+      optionsJSON: challengeData.options,
+    });
+    const { data: verifyData } = await api.post('/auth/login-verify', {
+      response: assertionResponse,
+      challengeToken: challengeData.challengeToken,
+    });
+    saveSession(verifyData.token, verifyData.user);
+    return verifyData.user;
   };
 
   const signup = async (payload) => {
@@ -82,6 +128,9 @@ export const AuthProvider = ({ children }) => {
         loading,
         isAuthenticated: Boolean(token && role),
         login,
+        completeTwoFactorLogin,
+        registerPasskey,
+        loginWithPasskey,
         signup,
         logout,
         updateUser,

@@ -10,6 +10,7 @@
     "test": "node --test tests/bookingFlow.test.js"
   },
   "dependencies": {
+    "@simplewebauthn/server": "^14.2.1",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "crypto-js": "^4.2.0",
@@ -18,7 +19,9 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.5.1",
     "multer": "^2.5.0",
+    "qrcode": "^1.5.4",
     "socket.io": "^4.7.5",
+    "speakeasy": "^2.0.0",
     "web-push": "^3.6.7"
   },
   "devDependencies": {

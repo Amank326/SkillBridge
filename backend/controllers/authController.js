@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const speakeasy = require('speakeasy');
 const User = require('../models/User');
 const Service = require('../models/Service');
 const { ALLOWED_TIME_SLOTS, computeSlotsForHours } = require('../utils/smartSearch');
@@ -52,6 +53,8 @@ const formatUserResponse = (user) => ({
   fraudFlagsCount: user.fraudFlagsCount ?? 0,
   trustHistory: Array.isArray(user.trustHistory) ? user.trustHistory.slice(-10) : [],
   hasPushSubscription: Boolean(user.pushSubscription?.endpoint),
+  twoFactorEnabled: Boolean(user.twoFactorEnabled),
+  passkeysCount: Array.isArray(user.passkeys) ? user.passkeys.length : 0,
 });
 
 /**
@@ -177,15 +180,44 @@ const signup = async (req, res) => {
 
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, totpCode } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() }).select('+password');
+    const user = await User.findOne({ email: email.toLowerCase() }).select(
+      '+password +twoFactorSecret'
+    );
     if (!user || !(await user.comparePassword(password))) {
       return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
+    // Enforce Authenticator App (TOTP) 2FA when enabled on Admin accounts
+    if (user.role === 'admin' && user.twoFactorEnabled && user.twoFactorSecret) {
+      const submittedCode = String(totpCode || '').trim();
+      if (!submittedCode) {
+        const tempToken = jwt.sign(
+          { id: user._id, role: user.role, purpose: '2fa_pending' },
+          process.env.JWT_SECRET,
+          { expiresIn: '5m' }
+        );
+        return res.status(200).json({
+          requiresTwoFactor: true,
+          tempToken,
+          message: 'Enter your 6-digit Authenticator App code to complete Admin sign-in.',
+        });
+      }
+
+      const validTotp = speakeasy.totp.verify({
+        secret: user.twoFactorSecret,
+        encoding: 'base32',
+        token: submittedCode,
+        window: 1,
+      });
+      if (!validTotp) {
+        return res.status(401).json({ message: 'Invalid 6-digit 2FA Authenticator code.' });
+      }
     }
 
     const token = generateToken(user);
@@ -198,6 +230,54 @@ const login = async (req, res) => {
   } catch (error) {
     return res.status(500).json({
       message: error.message || 'Server error during login',
+    });
+  }
+};
+
+const verifyLoginTwoFactor = async (req, res) => {
+  try {
+    const { tempToken, code } = req.body;
+    const numericCode = String(code || '').trim();
+    if (!tempToken || !/^\d{6}$/.test(numericCode)) {
+      return res.status(400).json({
+        message: 'Temporary session token and 6-digit Authenticator code are required.',
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(tempToken, process.env.JWT_SECRET);
+      if (decoded.purpose !== '2fa_pending') {
+        throw new Error('Invalid token purpose');
+      }
+    } catch {
+      return res.status(401).json({ message: '2FA session expired. Please sign in again.' });
+    }
+
+    const user = await User.findById(decoded.id).select('+twoFactorSecret');
+    if (!user || !user.twoFactorEnabled || !user.twoFactorSecret) {
+      return res.status(400).json({ message: '2FA is not active on this account.' });
+    }
+
+    const validTotp = speakeasy.totp.verify({
+      secret: user.twoFactorSecret,
+      encoding: 'base32',
+      token: numericCode,
+      window: 1,
+    });
+    if (!validTotp) {
+      return res.status(401).json({ message: 'Invalid 6-digit Authenticator code.' });
+    }
+
+    const token = generateToken(user);
+    return res.status(200).json({
+      message: 'Admin 2FA verified! Login successful.',
+      token,
+      user: formatUserResponse(user),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to verify 2FA login',
     });
   }
 };
@@ -451,6 +531,8 @@ const toggleAvailability = async (req, res) => {
 module.exports = {
   signup,
   login,
+  verifyLoginTwoFactor,
+  formatUserResponse,
   getMe,
   updateProfile,
   uploadProfileImage,
