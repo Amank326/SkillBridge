@@ -9,6 +9,7 @@ const {
   runFraudScanNow,
   recalculateUserTrustScore,
 } = require('../utils/fraudGuard');
+const { mintDidForProvider } = require('../utils/blockchain');
 
 const getAdminOverview = async (req, res) => {
   try {
@@ -132,6 +133,16 @@ const approveProvider = async (req, res) => {
       provider.kycFeedback = '';
       provider.kycVerifiedAt = new Date();
     }
+    if (!provider.didCertificate?.txHash) {
+      const primaryService = await Service.findOne({ provider: provider._id })
+        .select('category')
+        .lean();
+      await mintDidForProvider({
+        provider,
+        verifiedCategory: primaryService?.category || 'Local Expert',
+        approvedAt: new Date(),
+      });
+    }
     await provider.save();
 
     await sendNotification({
@@ -175,6 +186,16 @@ const approveIdentity = async (req, res) => {
     provider.kycStatus = 'Verified';
     provider.kycFeedback = '';
     provider.kycVerifiedAt = new Date();
+    if (!provider.didCertificate?.txHash) {
+      const primaryService = await Service.findOne({ provider: provider._id })
+        .select('category')
+        .lean();
+      await mintDidForProvider({
+        provider,
+        verifiedCategory: primaryService?.category || 'Local Expert',
+        approvedAt: provider.kycVerifiedAt,
+      });
+    }
     await provider.save();
 
     await sendNotification({

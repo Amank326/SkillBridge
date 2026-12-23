@@ -28,6 +28,7 @@ const {
   normalizeTimeWindow,
   matchesTimeWindow,
 } = require('../utils/smartSearch');
+const { evaluateAndExecuteEscrowContract } = require('../utils/blockchain');
 
 /**
  * Parses a YYYY-MM-DD (or ISO) date string and timeSlot into a Date object and normalized key.
@@ -182,6 +183,7 @@ const enrichAndRankProviders = async ({
         availableTimeSlots,
         isIdentityVerified: Boolean(prov.isIdentityVerified || prov.kycStatus === 'Verified'),
         kycStatus: prov.kycStatus || (prov.isIdentityVerified ? 'Verified' : 'Not_Submitted'),
+        didCertificate: prov.didCertificate || null,
         subscriptionTier: prov.subscriptionTier || 'Free',
         averageRating: avgRating,
         totalReviews: prov.totalReviews ?? 0,
@@ -813,13 +815,24 @@ const releaseEscrow = async (req, res) => {
       return res.status(400).json({ message: 'Payment already released or marked as Paid' });
     }
 
+    const customerResponse = String(req.body?.customerResponse || 'Satisfied').trim();
+    const contractOutcome = await evaluateAndExecuteEscrowContract({
+      booking,
+      customerResponse,
+    });
+    if (!contractOutcome.executed) {
+      return res.status(400).json({
+        message: contractOutcome.reason,
+      });
+    }
+
     booking.paymentStatus = 'Released';
     booking.isPaid = true;
     booking.completedAt = booking.completedAt || new Date();
     booking.statusHistory.push({
       status: 'Escrow Released',
-      note: `Customer confirmed satisfaction; ₹${booking.totalPrice} released`,
-      changedBy: 'customer',
+      note: `Smart Contract Auto-Payout (${contractOutcome.contractAddress} • Block #${contractOutcome.blockIndex}): ₹${booking.totalPrice} released on Customer Satisfaction`,
+      changedBy: 'system',
       timestamp: new Date(),
     });
     await booking.save();
@@ -845,10 +858,11 @@ const releaseEscrow = async (req, res) => {
     });
 
     return res.status(200).json({
-      message: `₹${booking.totalPrice} released from Escrow to provider!${
+      message: `₹${booking.totalPrice} released via Smart Contract (Block #${contractOutcome.blockIndex})!${
         pointsEarned > 0 ? ` Earned +${pointsEarned} SkillPoints!` : ''
       }`,
       pointsEarned,
+      smartContractPayout: booking.smartContractPayout,
       booking: serializeForRole(populatedBooking, 'customer'),
     });
   } catch (error) {

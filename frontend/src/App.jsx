@@ -18,6 +18,7 @@ import ProviderProfilePage from './pages/ProviderProfilePage';
 import CustomerDashboard from './pages/CustomerDashboard';
 import ProviderDashboard from './pages/ProviderDashboard';
 import AdminDashboard from './pages/AdminDashboard';
+import TransparencyPage from './pages/TransparencyPage';
 
 function ThemedToaster() {
   const { isDark } = useTheme();
@@ -49,6 +50,7 @@ export default function App() {
                 <OfflineBanner />
                 <Routes>
                 <Route path="/" element={<HomePage />} />
+                <Route path="/transparency" element={<TransparencyPage />} />
                 <Route path="/providers/:id" element={<ProviderProfilePage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/signup" element={<SignupPage />} />

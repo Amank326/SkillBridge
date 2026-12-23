@@ -21,6 +21,8 @@ import {
   Sparkles,
   ScanSearch,
   RefreshCw,
+  Blocks,
+  Award,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -63,6 +65,9 @@ export default function AdminDashboard() {
   const [disputeNotes, setDisputeNotes] = useState({});
   const [resolvingDisputeId, setResolvingDisputeId] = useState(null);
   const [scanningFraud, setScanningFraud] = useState(false);
+  const [blockchainReport, setBlockchainReport] = useState(null);
+  const [verifyingChain, setVerifyingChain] = useState(false);
+  const [syncingDids, setSyncingDids] = useState(false);
   const [bookingStatusFilter, setBookingStatusFilter] = useState('All');
   const [chatTarget, setChatTarget] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -292,8 +297,40 @@ export default function AdminDashboard() {
   const openDisputesCount = disputes.filter((d) => d.dispute?.status === 'Open').length;
   const openFraudCount = fraudAlerts.filter((a) => a.status === 'Open').length;
 
+  const handleVerifyBlockchain = async () => {
+    setVerifyingChain(true);
+    try {
+      const { data } = await api.get('/blockchain/verify');
+      setBlockchainReport(data);
+      if (data.isCompromised) {
+        toast.error(`Data Compromised! ${data.violations?.length || 1} integrity breach(es) detected.`);
+      } else {
+        toast.success(`Chain Intact! Verified ${data.totalBlocks} SHA-256 block(s) & ${data.checkedReviews} review(s).`);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to verify blockchain integrity.');
+    } finally {
+      setVerifyingChain(false);
+    }
+  };
+
+  const handleSyncVerifiedDids = async () => {
+    setSyncingDids(true);
+    try {
+      const { data } = await api.post('/blockchain/sync-dids');
+      toast.success(data.message || 'DID certificates synchronized.');
+      await handleVerifyBlockchain();
+      await loadAdminData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to sync DID certificates.');
+    } finally {
+      setSyncingDids(false);
+    }
+  };
+
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'blockchain', label: 'Blockchain Ledger', icon: Blocks },
     {
       id: 'disputes',
       label: `${t('navDisputeCenter')} (${openDisputesCount + openFraudCount})`,
@@ -314,6 +351,7 @@ export default function AdminDashboard() {
     { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
+  const showBlockchain = activeSection === 'all' || activeSection === 'blockchain';
   const showDisputeCenter = activeSection === 'all' || activeSection === 'disputes';
   const showAudit = activeSection === 'all' || activeSection === 'audit';
   const showApprovals = activeSection === 'all' || activeSection === 'approvals';
@@ -458,6 +496,89 @@ export default function AdminDashboard() {
           </div>
         ) : (
           <div className="space-y-8">
+            {/* Blockchain Trust & Cryptographic Integrity Panel */}
+            {showBlockchain && (
+              <section
+                data-testid="blockchain-integrity-section"
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden"
+              >
+                <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <Blocks className="w-5 h-5 text-indigo-600" />
+                      Immutable Trust Ledger (SHA-256 Verification)
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Audits every chained review hash against live MongoDB records to flag tampering (&ldquo;Data Compromised&rdquo;) and mints DID NFTs.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      data-testid="sync-dids-btn"
+                      onClick={handleSyncVerifiedDids}
+                      disabled={syncingDids}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 transition disabled:opacity-60"
+                    >
+                      <Award className="w-4 h-4" />
+                      {syncingDids ? 'Minting DIDs...' : 'Mint Missing DIDs'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="verify-blockchain-btn"
+                      onClick={handleVerifyBlockchain}
+                      disabled={verifyingChain}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm transition"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${verifyingChain ? 'animate-spin' : ''}`} />
+                      {verifyingChain ? 'Verifying Hashes...' : 'Verify Integrity'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-6">
+                  {!blockchainReport ? (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Click <strong>Verify Integrity</strong> to recompute all SHA-256 hashes across reviews, DID identities, and Smart Contract Escrow payouts.
+                    </p>
+                  ) : (
+                    <div
+                      data-testid="blockchain-integrity-result"
+                      className={`rounded-xl border p-4 space-y-2 ${
+                        blockchainReport.isCompromised
+                          ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                          : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-extrabold flex items-center gap-2">
+                          {blockchainReport.isCompromised ? (
+                            <ShieldAlert className="w-5 h-5 text-rose-600" />
+                          ) : (
+                            <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                          )}
+                          Ledger Status: {blockchainReport.status}
+                        </span>
+                        <span className="text-xs font-mono">
+                          Blocks Verified: {blockchainReport.verifiedBlocks}/{blockchainReport.totalBlocks} • Reviews Checked: {blockchainReport.checkedReviews}
+                        </span>
+                      </div>
+
+                      {blockchainReport.violations?.length > 0 && (
+                        <ul className="text-xs space-y-1 pt-2 border-t border-rose-200 dark:border-rose-800/60">
+                          {blockchainReport.violations.map((v, idx) => (
+                            <li key={`${v.blockIndex}-${idx}`} className="font-mono">
+                              [Block #{v.blockIndex} • {v.eventType}] {v.reason}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
             {/* Dispute Center & AI Fraud Guard */}
             {showDisputeCenter && (
               <section

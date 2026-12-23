@@ -36,6 +36,18 @@ const reviewSchema = new mongoose.Schema(
       trim: true,
       maxlength: [600, 'Comment cannot exceed 600 characters'],
     },
+    blockIndex: {
+      type: Number,
+      default: null,
+    },
+    blockHash: {
+      type: String,
+      default: '',
+    },
+    previousHash: {
+      type: String,
+      default: '',
+    },
   },
   { timestamps: true }
 );

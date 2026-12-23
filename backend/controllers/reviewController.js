@@ -2,6 +2,7 @@ const Review = require('../models/Review');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
 const { awardProviderReviewXp } = require('../utils/rewards');
+const { appendBlock, extractCityFromAddress } = require('../utils/blockchain');
 
 /**
  * @desc    Add a review for a Completed booking and update provider's averageRating
@@ -55,6 +56,28 @@ const addReview = async (req, res) => {
       rating: numericRating,
       comment,
     });
+
+    const reviewCity = extractCityFromAddress(booking.address);
+    const ledgerBlock = await appendBlock({
+      eventType: 'REVIEW',
+      entityId: review._id.toString(),
+      summary: `Immutable ${numericRating}★ ${booking.serviceCategory || 'Service'} review recorded in ${reviewCity}`,
+      city: reviewCity,
+      category: booking.serviceCategory || 'Service',
+      payload: {
+        reviewId: review._id.toString(),
+        bookingId: booking._id.toString(),
+        customerId: req.user._id.toString(),
+        providerId: booking.provider.toString(),
+        rating: numericRating,
+        comment: review.comment,
+      },
+    });
+
+    review.blockIndex = ledgerBlock.blockIndex;
+    review.blockHash = ledgerBlock.blockHash;
+    review.previousHash = ledgerBlock.previousHash;
+    await review.save();
 
     booking.isReviewed = true;
     await booking.save();

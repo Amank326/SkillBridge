@@ -1870,4 +1870,144 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     });
     assert.equal(afterRevokeWebhook.status, 401);
   });
+
+  it('20. Blockchain Trust System: DID certificates, Smart Contract Escrow, Public Transparency & Review Tamper Detection', async () => {
+    // 1. Register a new plumber and verify via Admin -> DID NFT minted on chain
+    const plumberSignup = await api('/auth/signup', {
+      method: 'POST',
+      body: {
+        name: 'Karan Plumber DID',
+        email: 'karan.did.plumber@skillbridge.com',
+        password: 'password123',
+        role: 'provider',
+        addressText: 'Sector 2, Bhilai',
+      },
+    });
+    assert.equal(plumberSignup.status, 201);
+    const plumberId = plumberSignup.data.user.id || plumberSignup.data.user._id;
+    const plumberToken = plumberSignup.data.token;
+
+    await Service.create({
+      provider: plumberId,
+      category: 'Plumber',
+      price: 450,
+      experience: 6,
+      description: 'Pipe & sanitary specialist',
+    });
+
+    const approveRes = await api(`/admin/kyc/approve/${plumberId}`, {
+      method: 'PUT',
+      token: adminToken,
+    });
+    assert.equal(approveRes.status, 200);
+    assert.ok(approveRes.data.provider.didCertificate?.txHash?.startsWith('0x'));
+    assert.ok(approveRes.data.provider.didCertificate?.didId?.startsWith('did:skillbridge:'));
+    assert.equal(approveRes.data.provider.didCertificate?.verifiedCategory, 'Plumber');
+
+    // Public DID lookup endpoint
+    const didLookup = await api(`/blockchain/did/${plumberId}`);
+    assert.equal(didLookup.status, 200);
+    assert.equal(didLookup.data.didCertificate.txHash, approveRes.data.provider.didCertificate.txHash);
+
+    // 2. Complete an Online Escrow booking and evaluate Smart Contract Rules
+    const dateKey = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const bookRes = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId: plumberId,
+        serviceCategory: 'Plumber',
+        date: dateKey,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Sector 10, Bhilai',
+        problemDescription: 'Bathroom valve replacement for smart contract test',
+        paymentMethod: 'Online',
+      },
+    });
+    assert.equal(bookRes.status, 201);
+    const scBookingId = bookRes.data.booking._id;
+
+    const acceptRes = await api(`/bookings/update-status/${scBookingId}`, {
+      method: 'PUT',
+      token: plumberToken,
+      body: { status: 'Accepted' },
+    });
+    assert.equal(acceptRes.status, 200);
+
+    const custBookingsRes = await api('/bookings/my-bookings', { token: customerToken });
+    const scStartCode = custBookingsRes.data.bookings.find((b) => b._id === scBookingId)?.startCode;
+
+    const startRes = await api(`/bookings/update-status/${scBookingId}`, {
+      method: 'PUT',
+      token: plumberToken,
+      body: { status: 'In Progress', startCode: scStartCode },
+    });
+    assert.equal(startRes.status, 200);
+
+    const completeRes = await api(`/bookings/update-status/${scBookingId}`, {
+      method: 'PUT',
+      token: plumberToken,
+      body: { status: 'Completed' },
+    });
+    assert.equal(completeRes.status, 200);
+
+    // Smart Contract rejects payout if CustomerResponse != 'Satisfied'
+    const unsatisfiedRes = await api(`/bookings/release-escrow/${scBookingId}`, {
+      method: 'PUT',
+      token: customerToken,
+      body: { customerResponse: 'Unsatisfied' },
+    });
+    assert.equal(unsatisfiedRes.status, 400);
+
+    // Smart Contract executes autonomous payout when Completed && Satisfied
+    const releaseRes = await api(`/bookings/release-escrow/${scBookingId}`, {
+      method: 'PUT',
+      token: customerToken,
+      body: { customerResponse: 'Satisfied' },
+    });
+    assert.equal(releaseRes.status, 200);
+    assert.equal(releaseRes.data.smartContractPayout.executed, true);
+    assert.equal(releaseRes.data.smartContractPayout.customerResponse, 'Satisfied');
+    assert.ok(releaseRes.data.smartContractPayout.txHash.startsWith('0x'));
+
+    // 3. Submit Immutable Review -> chained SHA-256 block recorded
+    const revRes = await api('/reviews/add', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        bookingId: scBookingId,
+        rating: 5,
+        comment: 'Genuine immutable plumbing work verified by ledger!',
+      },
+    });
+    assert.equal(revRes.status, 201);
+    assert.ok(revRes.data.review.blockIndex >= 1);
+    assert.ok(revRes.data.review.blockHash);
+    const reviewId = revRes.data.review._id;
+    const originalComment = revRes.data.review.comment;
+
+    // 4. Public /blockchain/public shows anonymized feed with zero PII & intact chain
+    const publicRes = await api('/blockchain/public');
+    assert.equal(publicRes.status, 200);
+    assert.equal(publicRes.data.integrity.status, 'Intact');
+    assert.equal(publicRes.data.integrity.isCompromised, false);
+    assert.ok(publicRes.data.blocks.some((b) => /Plumber was just verified/i.test(b.summary)));
+
+    // 5. Admin /blockchain/verify passes cleanly before tampering
+    const intactVerify = await api('/blockchain/verify', { token: adminToken });
+    assert.equal(intactVerify.status, 200);
+    assert.equal(intactVerify.data.status, 'Intact');
+    assert.equal(intactVerify.data.isCompromised, false);
+
+    // 6. Simulate silent DB tampering on Review -> Admin audit MUST flag 'Data Compromised'
+    await Review.updateOne({ _id: reviewId }, { $set: { rating: 1, comment: 'Tampered directly in DB' } });
+    const compromisedVerify = await api('/blockchain/verify', { token: adminToken });
+    assert.equal(compromisedVerify.status, 200);
+    assert.equal(compromisedVerify.data.status, 'Data Compromised');
+    assert.equal(compromisedVerify.data.isCompromised, true);
+    assert.ok(compromisedVerify.data.violations.some((v) => v.entityId === reviewId));
+
+    // Restore original review cleanly
+    await Review.updateOne({ _id: reviewId }, { $set: { rating: 5, comment: originalComment } });
+  });
 });

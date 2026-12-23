@@ -238,6 +238,14 @@ const bookingSchema = new mongoose.Schema(
         generatedAt: { type: Date, default: null },
       },
     },
+    smartContractPayout: {
+      executed: { type: Boolean, default: false },
+      customerResponse: { type: String, default: '' },
+      contractAddress: { type: String, default: '' },
+      txHash: { type: String, default: '' },
+      blockIndex: { type: Number, default: null },
+      executedAt: { type: Date, default: null },
+    },
   },
   { timestamps: true }
 );

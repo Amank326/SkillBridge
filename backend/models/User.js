@@ -206,6 +206,14 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: null,
     },
+    didCertificate: {
+      didId: { type: String, default: '' },
+      tokenId: { type: String, default: '' },
+      verifiedCategory: { type: String, default: '' },
+      approvedAt: { type: Date, default: null },
+      txHash: { type: String, default: '' },
+      blockIndex: { type: Number, default: null },
+    },
   },
   { timestamps: true }
 );

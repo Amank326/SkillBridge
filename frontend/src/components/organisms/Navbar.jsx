@@ -9,6 +9,7 @@ import {
   Bell,
   Menu,
   X,
+  Blocks,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -62,6 +63,15 @@ export default function Navbar() {
 
           {/* Multi-Language Globe Switcher (EN / HI / ES / AR + RTL) */}
           <LanguageSwitcher />
+
+          <Link
+            to="/transparency"
+            data-testid="nav-transparency-link"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 px-3 py-2 rounded-xl transition"
+          >
+            <Blocks className="w-4 h-4" />
+            Trust Ledger
+          </Link>
 
           {isAuthenticated ? (
             <>
@@ -226,6 +236,14 @@ export default function Navbar() {
       {/* Mobile Hamburger Drawer */}
       {mobileOpen && (
         <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-4 space-y-2">
+          <Link
+            to="/transparency"
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+          >
+            <Blocks className="w-4 h-4" />
+            Public Trust Ledger
+          </Link>
           {isAuthenticated ? (
             <>
               <div className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800 pb-3">

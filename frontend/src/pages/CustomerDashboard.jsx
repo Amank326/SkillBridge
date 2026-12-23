@@ -51,6 +51,7 @@ import VoiceAssistantModal from '../components/organisms/VoiceAssistantModal';
 import DisputeModal from '../components/organisms/DisputeModal';
 import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
 import TierBadge from '../components/atoms/TierBadge';
+import { BlockchainVerifiedBadge } from '../components/molecules/DidBadgeModal';
 import RewardLevelCard from '../components/molecules/RewardLevelCard';
 import PointsCelebration from '../components/atoms/PointsCelebration';
 import HomeHealthWidget from '../components/organisms/HomeHealthWidget';
@@ -790,6 +791,7 @@ export default function CustomerDashboard() {
                           )}
                           <TrustScoreBadge score={provider.trustScore ?? 80} compact />
                           <TierBadge badge={provider.badge || 'Bronze'} compact />
+                          <BlockchainVerifiedBadge provider={provider} compact />
                         </div>
 
                         <div className="flex items-start justify-between gap-3">
@@ -1106,6 +1108,16 @@ export default function CustomerDashboard() {
                               {t('jobSatisfied')}
                             </button>
                           )}
+
+                        {booking.smartContractPayout?.executed && (
+                          <span
+                            data-testid="smart-contract-payout-badge"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl"
+                            title={`Tx: ${booking.smartContractPayout.txHash}`}
+                          >
+                            Smart Contract Settled • Block #{booking.smartContractPayout.blockIndex}
+                          </span>
+                        )}
 
                         {booking.status === 'Completed' && !booking.isReviewed && (
                           <button

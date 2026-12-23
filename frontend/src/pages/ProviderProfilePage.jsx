@@ -18,6 +18,7 @@ import Navbar from '../components/organisms/Navbar';
 import BookingModal from '../components/organisms/BookingModal';
 import TierBadge from '../components/atoms/TierBadge';
 import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
+import { BlockchainVerifiedBadge } from '../components/molecules/DidBadgeModal';
 
 export default function ProviderProfilePage() {
   const { id } = useParams();
@@ -123,6 +124,7 @@ export default function ProviderProfilePage() {
                           ID Verified
                         </span>
                       )}
+                      <BlockchainVerifiedBadge provider={provider} />
                       <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
                         {provider.isAvailable !== false ? 'Available' : 'Offline'}
                       </span>

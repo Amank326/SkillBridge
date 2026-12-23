@@ -7,7 +7,9 @@ const Booking = require('./models/Booking');
 const Review = require('./models/Review');
 const SearchLog = require('./models/SearchLog');
 const Message = require('./models/Message');
+const BlockchainBlock = require('./models/BlockchainBlock');
 const { PlatformSetting } = require('./models/PlatformSetting');
+const { mintDidForProvider, appendBlock, extractCityFromAddress } = require('./utils/blockchain');
 
 dotenv.config({ path: path.join(__dirname, '.env') });
 
@@ -39,6 +41,7 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
       Service.deleteMany({}),
       User.deleteMany({}),
       PlatformSetting.deleteMany({}),
+      BlockchainBlock.deleteMany({}),
     ]);
 
     await PlatformSetting.create({ key: 'global', requireKycForServices: true });
@@ -518,7 +521,7 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
       type: 'system',
     });
 
-    await Review.create([
+    const seededReviews = await Review.create([
       {
         customer: customers[1]._id,
         provider: providers[1]._id,
@@ -534,6 +537,43 @@ const seedDatabase = async ({ skipConnect = false, skipExit = false } = {}) => {
         comment: 'Rahul serviced our split AC quickly and cooling is back to 100%.',
       },
     ]);
+
+    const seededServices = await Service.find({
+      provider: { $in: providers.slice(0, 6).map((p) => p._id) },
+    }).lean();
+    const catMap = new Map(seededServices.map((s) => [s.provider.toString(), s.category]));
+
+    for (const p of providers.slice(0, 6)) {
+      await mintDidForProvider({
+        provider: p,
+        verifiedCategory: catMap.get(p._id.toString()) || 'Local Expert',
+        approvedAt: p.kycVerifiedAt || now,
+      });
+      await p.save();
+    }
+
+    for (const rev of seededReviews) {
+      const cat = catMap.get(rev.provider.toString()) || 'Service';
+      const blk = await appendBlock({
+        eventType: 'REVIEW',
+        entityId: rev._id.toString(),
+        summary: `Immutable ${rev.rating}★ ${cat} review recorded in Bhilai`,
+        city: 'Bhilai',
+        category: cat,
+        payload: {
+          reviewId: rev._id.toString(),
+          bookingId: rev.booking.toString(),
+          customerId: rev.customer.toString(),
+          providerId: rev.provider.toString(),
+          rating: rev.rating,
+          comment: rev.comment,
+        },
+      });
+      rev.blockIndex = blk.blockIndex;
+      rev.blockHash = blk.blockHash;
+      rev.previousHash = blk.previousHash;
+      await rev.save();
+    }
 
     await SearchLog.create([
       { query: 'pipe leak', category: 'Plumber', createdAt: yesterday },
