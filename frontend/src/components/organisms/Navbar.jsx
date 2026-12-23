@@ -43,7 +43,7 @@ export default function Navbar() {
 
   return (
     <nav className="bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 transition-colors">
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <div className="max-w-7xl mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-2">
         {/* Brand */}
         <Link to="/" className="flex items-center gap-2 shrink-0">
           <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
@@ -55,38 +55,38 @@ export default function Navbar() {
         </Link>
 
         {/* Desktop Links */}
-        <div className="hidden md:flex items-center gap-3">
+        <div className="hidden md:flex items-center gap-1.5 lg:gap-2 min-w-0">
           {/* PWA Install Prompt Button */}
-          <InstallAppButton />
+          <InstallAppButton compact />
 
           {/* Theme Switcher (Always Visible) */}
-          <ThemeToggle />
+          <ThemeToggle compact />
 
           {/* Multi-Language Globe Switcher (EN / HI / ES / AR + RTL) */}
-          <LanguageSwitcher />
+          <LanguageSwitcher compact />
 
           <Link
             to="/transparency"
             data-testid="nav-transparency-link"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 px-3 py-2 rounded-xl transition"
+            className="inline-flex items-center gap-1 text-xs lg:text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 px-2.5 py-2 rounded-xl transition whitespace-nowrap"
           >
-            <Blocks className="w-4 h-4" />
-            Trust Ledger
+            <Blocks className="w-4 h-4 shrink-0" />
+            <span>Trust Ledger</span>
           </Link>
 
           {isAuthenticated ? (
             <>
               <Link
                 to={getDashboardByRole(role)}
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-3.5 py-2 rounded-xl transition"
+                className="inline-flex items-center gap-1 text-xs lg:text-sm font-semibold text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-2.5 py-2 rounded-xl transition whitespace-nowrap"
               >
-                <LayoutDashboard className="w-4 h-4" />
-                {t('dashboard')}
+                <LayoutDashboard className="w-4 h-4 shrink-0" />
+                <span>{t('dashboard')}</span>
               </Link>
 
               <Link
                 to="/profile"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-2 rounded-xl transition"
+                className="inline-flex items-center gap-1 text-xs lg:text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-2 rounded-xl transition whitespace-nowrap"
               >
                 {user?.profileImage ? (
                   <img
@@ -95,17 +95,17 @@ export default function Navbar() {
                     className="w-5 h-5 rounded-full object-cover"
                   />
                 ) : (
-                  <UserCircle className="w-4 h-4" />
+                  <UserCircle className="w-4 h-4 shrink-0" />
                 )}
-                {t('profile')}
+                <span>{t('profile')}</span>
               </Link>
 
               <Link
                 to="/security"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-2 rounded-xl transition"
+                className="inline-flex items-center gap-1 text-xs lg:text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-2 rounded-xl transition whitespace-nowrap"
               >
-                <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                Security
+                <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>Security</span>
               </Link>
 
               {/* Notification Bell */}
