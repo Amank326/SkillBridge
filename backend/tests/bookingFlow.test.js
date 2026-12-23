@@ -1467,4 +1467,61 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     assert.equal(rankedRes.data.providers[0].badge, 'Gold');
     assert.ok(rankedRes.data.providers.some((p) => p.badge === 'Silver'));
   });
+
+  it('computes Linear Regression Home Health, sends Early Bird Smart Reminders, applies 10% Early Bird discount & forecasts Provider Spare Parts demand', async () => {
+    // 1. Fetch Home Health Linear Regression forecast for Customer
+    const healthRes = await api('/ai/home-health?RO=Heavy', {
+      token: customerToken,
+    });
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.data.appliances.length, 4);
+    assert.equal(healthRes.data.combinedTrend.length, 6);
+    const roApp = healthRes.data.appliances.find((a) => a.key === 'RO');
+    assert.ok(roApp);
+    assert.ok(roApp.healthPercent < 30);
+    assert.equal(roApp.needsPreventiveAction, true);
+    assert.equal(roApp.usageLevel, 'Heavy');
+
+    // 2. Dispatch automated Early Bird Smart Reminders (<30% / <=7 days)
+    const reminderRes = await api('/ai/predictive-reminders', {
+      method: 'POST',
+      token: customerToken,
+    });
+    assert.equal(reminderRes.status, 200);
+    assert.ok(reminderRes.data.sentCount >= 1);
+    assert.ok(
+      reminderRes.data.sentReminders.some((r) => r.message.includes("10% 'Early Bird'"))
+    );
+
+    // 3. Apply 10% Early Bird Preventive Discount at checkout
+    const dateKey = new Date(Date.now() + 12 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const earlyBirdBook = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: dateKey,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Sector 8, Bhilai',
+        problemDescription: 'Preventive electrical inspection from Home Health',
+        paymentMethod: 'Online',
+        isEarlyBird: true,
+      },
+    });
+    assert.equal(earlyBirdBook.status, 201);
+    assert.equal(earlyBirdBook.data.booking.promoTag, 'Early Bird 10%');
+    assert.ok(earlyBirdBook.data.booking.earlyBirdDiscountInr > 0);
+
+    // 4. Provider Spare Parts & Regional Demand Forecast
+    const forecastRes = await api('/ai/spare-parts-forecast', {
+      token: providerToken,
+    });
+    assert.equal(forecastRes.status, 200);
+    assert.ok(forecastRes.data.forecasts.length >= 4);
+    assert.equal(forecastRes.data.demandTrend.length, 4);
+    assert.ok(
+      forecastRes.data.forecasts.some((f) => f.headline.includes('AC Gas Refilling'))
+    );
+  });
 });

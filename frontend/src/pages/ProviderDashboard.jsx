@@ -43,6 +43,7 @@ import VideoCall from '../components/organisms/VideoCall';
 import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
 import RewardLevelCard from '../components/molecules/RewardLevelCard';
 import PointsCelebration from '../components/atoms/PointsCelebration';
+import SparePartsForecastWidget from '../components/organisms/SparePartsForecastWidget';
 import ServerDownFallback from '../components/ServerDownFallback';
 import {
   PROVIDER_CATEGORY_OPTIONS,
@@ -551,6 +552,8 @@ export default function ProviderDashboard() {
 
         <PointsCelebration event={celebrationEvent} />
         <RewardLevelCard user={user} />
+
+        {!showTransactions && <SparePartsForecastWidget />}
 
         {/* Identity Verification (KYC) Submission Card */}
         {showKyc && !showTransactions && (

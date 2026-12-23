@@ -292,6 +292,7 @@ const createBooking = async (req, res) => {
       billingMode = 'Fixed',
       redeemPoints = 0,
       useSkillPoints = false,
+      isEarlyBird = false,
     } = req.body;
 
     if (!['Online', 'Cash'].includes(paymentMethod)) {
@@ -421,6 +422,12 @@ const createBooking = async (req, res) => {
     const initialTotalPrice =
       isRemote && resolvedBillingMode === 'Per_Minute' ? ratePerMinute : finalPrice;
 
+    const earlyBirdDiscountInr =
+      Boolean(isEarlyBird) && !(isRemote && resolvedBillingMode === 'Per_Minute')
+        ? Math.max(1, Math.round(initialTotalPrice * 0.1))
+        : 0;
+    const afterEarlyBirdPrice = Math.max(1, initialTotalPrice - earlyBirdDiscountInr);
+
     const customerUser = await User.findById(req.user._id);
     const requestedPoints = useSkillPoints
       ? Number(customerUser?.points || 0)
@@ -428,8 +435,8 @@ const createBooking = async (req, res) => {
     const { pointsRedeemed, discountInr } =
       isRemote && resolvedBillingMode === 'Per_Minute'
         ? { pointsRedeemed: 0, discountInr: 0 }
-        : calculatePointsRedemption(customerUser?.points || 0, initialTotalPrice, requestedPoints);
-    const netTotalPrice = Math.max(1, initialTotalPrice - discountInr);
+        : calculatePointsRedemption(customerUser?.points || 0, afterEarlyBirdPrice, requestedPoints);
+    const netTotalPrice = Math.max(1, afterEarlyBirdPrice - discountInr);
 
     if (pointsRedeemed > 0 && customerUser) {
       customerUser.points = Math.max(0, Number(customerUser.points || 0) - pointsRedeemed);
@@ -463,6 +470,8 @@ const createBooking = async (req, res) => {
       surgeMultiplier: isRemote ? 1 : surgeMultiplier,
       pointsRedeemed,
       pointsDiscountInr: discountInr,
+      earlyBirdDiscountInr,
+      promoTag: earlyBirdDiscountInr > 0 ? 'Early Bird 10%' : '',
       totalPrice: netTotalPrice,
       status: 'Pending',
       paymentMethod,

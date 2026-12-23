@@ -1,7 +1,14 @@
 const express = require('express');
 const multer = require('multer');
-const { diagnosePhoto, processVoiceCommand } = require('../controllers/aiController');
+const {
+  diagnosePhoto,
+  processVoiceCommand,
+  getHomeHealth,
+  triggerPredictiveReminders,
+  getSparePartsForecast,
+} = require('../controllers/aiController');
 const { protect } = require('../middleware/authMiddleware');
+const { roleCheck } = require('../middleware/roleCheck');
 
 const router = express.Router();
 
@@ -47,5 +54,13 @@ const handleImageUpload = (req, res, next) => {
 
 router.post('/diagnose', protect, handleImageUpload, diagnosePhoto);
 router.post('/process-command', processVoiceCommand);
+router.get('/home-health', protect, roleCheck('customer'), getHomeHealth);
+router.post('/predictive-reminders', protect, triggerPredictiveReminders);
+router.get(
+  '/spare-parts-forecast',
+  protect,
+  roleCheck('provider', 'admin'),
+  getSparePartsForecast
+);
 
 module.exports = router;

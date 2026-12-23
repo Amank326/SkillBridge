@@ -29,6 +29,7 @@ import {
   Mic,
   Volume2,
   ShieldAlert,
+  Activity,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -50,6 +51,7 @@ import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
 import TierBadge from '../components/atoms/TierBadge';
 import RewardLevelCard from '../components/molecules/RewardLevelCard';
 import PointsCelebration from '../components/atoms/PointsCelebration';
+import HomeHealthWidget from '../components/organisms/HomeHealthWidget';
 import ServerDownFallback from '../components/ServerDownFallback';
 import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import {
@@ -103,6 +105,7 @@ export default function CustomerDashboard() {
   const [chatTarget, setChatTarget] = useState(null);
   const [videoCallTarget, setVideoCallTarget] = useState(null);
   const [disputeTarget, setDisputeTarget] = useState(null);
+  const [earlyBirdCategory, setEarlyBirdCategory] = useState('');
   const [celebrationEvent, setCelebrationEvent] = useState(null);
   const [unreadByBooking, setUnreadByBooking] = useState({});
 
@@ -356,12 +359,14 @@ export default function CustomerDashboard() {
 
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'home-health', label: 'My Home Health', icon: Activity },
     { id: 'ai-check', label: t('navAiCheck'), icon: Sparkles },
     { id: 'find', label: t('navMapProviders'), icon: Search },
     { id: 'bookings', label: `${t('myBookingsTitle')} (${bookings.length})`, icon: CalendarCheck },
     { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
+  const showHomeHealth = activeSection === 'all' || activeSection === 'home-health';
   const showAiCheck = activeSection === 'all' || activeSection === 'ai-check';
   const showFind = activeSection === 'all' || activeSection === 'find';
   const showBookings = activeSection === 'all' || activeSection === 'bookings';
@@ -372,6 +377,38 @@ export default function CustomerDashboard() {
     setSearchTerm('');
     setActiveSection('find');
     toast.success(`Filtered verified ${category} experts near you!`);
+  };
+
+  const handlePreventiveBook = async (appliance) => {
+    const targetCategory = appliance?.category || 'Appliance Repair';
+    setEarlyBirdCategory(targetCategory);
+    setSelectedCategory(targetCategory);
+    setSearchTerm('');
+
+    const inListMatch = providers.find(
+      (p) => p.category?.toLowerCase() === targetCategory.toLowerCase()
+    );
+    if (inListMatch) {
+      setBookingTarget(inListMatch);
+      toast.success(`10% Early Bird discount applied for ${appliance.label}!`);
+      return;
+    }
+
+    try {
+      const { data } = await api.get(`/bookings/providers/${encodeURIComponent(targetCategory)}`, {
+        params: { lat: centerCoords.lat, lng: centerCoords.lng },
+      });
+      if (data.providers?.length > 0) {
+        setBookingTarget(data.providers[0]);
+        toast.success(`10% Early Bird discount applied for ${appliance.label}!`);
+        return;
+      }
+    } catch {
+      // Fallback to showing category list
+    }
+
+    setActiveSection('find');
+    toast.success(`10% Early Bird discount active! Choose a ${targetCategory} expert below.`);
   };
 
   return (
@@ -423,6 +460,11 @@ export default function CustomerDashboard() {
 
         <PointsCelebration event={celebrationEvent} />
         <RewardLevelCard user={user} />
+
+        {/* Predictive Maintenance: My Home Health Widget */}
+        {showHomeHealth && !showTransactions && (
+          <HomeHealthWidget onPreventiveBook={handlePreventiveBook} />
+        )}
 
         {/* Section 0: AI Photo Diagnosis Hub ("AI Smart Check") */}
         {showAiCheck && !showTransactions && (
@@ -1090,7 +1132,14 @@ export default function CustomerDashboard() {
         isOpen={Boolean(bookingTarget)}
         onClose={() => setBookingTarget(null)}
         provider={bookingTarget}
-        onBooked={handleBookingCreated}
+        isEarlyBirdEligible={
+          Boolean(earlyBirdCategory) &&
+          bookingTarget?.category?.toLowerCase() === earlyBirdCategory.toLowerCase()
+        }
+        onBooked={(newBooking) => {
+          setEarlyBirdCategory('');
+          handleBookingCreated(newBooking);
+        }}
       />
 
       <ReviewModal

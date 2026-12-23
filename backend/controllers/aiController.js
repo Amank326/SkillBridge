@@ -7,6 +7,11 @@ const {
   normalizeTimeWindow,
   matchesTimeWindow,
 } = require('../utils/smartSearch');
+const {
+  computeHomeHealthForCustomer,
+  runPredictiveReminders,
+  getProviderSparePartsForecast,
+} = require('../utils/predictiveMaintenance');
 
 const ALLOWED_CATEGORIES = [
   'Electrician',
@@ -788,10 +793,77 @@ const processVoiceCommand = async (req, res) => {
   }
 };
 
+/**
+ * @desc    Compute Home Health lifecycle & Linear Regression service forecasts for Customer
+ * @route   GET /api/ai/home-health
+ * @access  Private (Customer)
+ */
+const getHomeHealth = async (req, res) => {
+  try {
+    const usageOverrides = {
+      RO: req.query.RO,
+      AC: req.query.AC,
+      Plumbing: req.query.Plumbing,
+      Electrical: req.query.Electrical,
+    };
+    const healthData = await computeHomeHealthForCustomer(req.user._id, usageOverrides);
+    return res.status(200).json(healthData);
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to compute Home Health metrics',
+    });
+  }
+};
+
+/**
+ * @desc    Run automated Smart Reminder check (1 week before predicted failure / <30% health)
+ * @route   POST /api/ai/predictive-reminders
+ * @access  Private
+ */
+const triggerPredictiveReminders = async (req, res) => {
+  try {
+    const targetCustomerId = req.user.role === 'customer' ? req.user._id : null;
+    const outcome = await runPredictiveReminders({
+      io: req.app.get('io'),
+      targetCustomerId,
+    });
+    return res.status(200).json({
+      message:
+        outcome.sentCount > 0
+          ? `Dispatched ${outcome.sentCount} Early-Bird Smart Reminder(s)!`
+          : 'All upcoming predictive reminders were already delivered.',
+      ...outcome,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to dispatch predictive reminders',
+    });
+  }
+};
+
+/**
+ * @desc    Provider AI Spare Parts & Regional Demand Forecast
+ * @route   GET /api/ai/spare-parts-forecast
+ * @access  Private (Provider / Admin)
+ */
+const getSparePartsForecast = async (req, res) => {
+  try {
+    const forecast = await getProviderSparePartsForecast(req.user._id);
+    return res.status(200).json(forecast);
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to compute spare parts forecast',
+    });
+  }
+};
+
 module.exports = {
   diagnosePhoto,
   processVoiceCommand,
   parseVoiceCommandLocally,
+  getHomeHealth,
+  triggerPredictiveReminders,
+  getSparePartsForecast,
   setVisionAnalyzer,
   resetVisionAnalyzer,
   setCommandParser,

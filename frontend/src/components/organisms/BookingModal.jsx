@@ -7,7 +7,14 @@ import { useAuth } from '../../context/AuthContext';
 import { TIME_SLOTS, formatHourLabel } from '../../constants/categories';
 import { calculateSurgePreview } from '../../utils/validators';
 
-export default function BookingModal({ isOpen, onClose, provider, selectedService, onBooked }) {
+export default function BookingModal({
+  isOpen,
+  onClose,
+  provider,
+  selectedService,
+  isEarlyBirdEligible = false,
+  onBooked,
+}) {
   const { user, updateUser } = useAuth();
   const todayStr = new Date().toISOString().slice(0, 10);
   const tomorrowStr = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -63,15 +70,21 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
   const startHour = selectedService?.availabilityStartHour ?? provider.availabilityStartHour ?? 9;
   const endHour = selectedService?.availabilityEndHour ?? provider.availabilityEndHour ?? 18;
 
+  const earlyBirdDiscountInr =
+    Boolean(isEarlyBirdEligible) && !(isRemote && billingMode === 'Per_Minute')
+      ? Math.max(1, Math.round(surgeInfo.finalPrice * 0.1))
+      : 0;
+  const afterEarlyBirdPrice = Math.max(1, surgeInfo.finalPrice - earlyBirdDiscountInr);
+
   const availablePoints = Math.max(0, Math.floor(Number(user?.points ?? 0)));
   const canRedeemPoints =
     availablePoints >= 10 && !(isRemote && billingMode === 'Per_Minute');
   const maxDiscountInr = canRedeemPoints
-    ? Math.min(Math.floor(availablePoints / 10), Math.max(0, Math.floor(surgeInfo.finalPrice) - 1))
+    ? Math.min(Math.floor(availablePoints / 10), Math.max(0, Math.floor(afterEarlyBirdPrice) - 1))
     : 0;
   const pointsToRedeem = useSkillPoints ? maxDiscountInr * 10 : 0;
   const appliedDiscountInr = useSkillPoints ? maxDiscountInr : 0;
-  const netPayable = Math.max(1, surgeInfo.finalPrice - appliedDiscountInr);
+  const netPayable = Math.max(1, afterEarlyBirdPrice - appliedDiscountInr);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -108,6 +121,7 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
         paymentMethod,
         redeemPoints: pointsToRedeem,
         useSkillPoints,
+        isEarlyBird: Boolean(isEarlyBirdEligible),
         customerCoordinates: user?.location?.coordinates || [81.3414, 21.22636],
       });
       if (pointsToRedeem > 0 && user && updateUser) {
@@ -175,6 +189,14 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
                     ? `₹${ratePerMin}/min`
                     : `₹${netPayable}`}
                 </span>
+                {earlyBirdDiscountInr > 0 && (
+                  <span
+                    data-testid="early-bird-discount-badge"
+                    className="block text-[11px] font-bold text-rose-600 dark:text-rose-400"
+                  >
+                    Early Bird 10% (-₹{earlyBirdDiscountInr})
+                  </span>
+                )}
                 {appliedDiscountInr > 0 && (
                   <span className="block text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                     Saved ₹{appliedDiscountInr} ({pointsToRedeem} pts)

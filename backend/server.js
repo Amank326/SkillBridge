@@ -20,6 +20,7 @@ const aiRoutes = require('./routes/aiRoutes');
 const Message = require('./models/Message');
 const { authorizeBookingChat } = require('./controllers/chatController');
 const { scanChatMessageForBypass, startFraudGuardWorker } = require('./utils/fraudGuard');
+const { runPredictiveReminders } = require('./utils/predictiveMaintenance');
 const {
   getNearbyProviders,
   getProviderProfile,
@@ -393,6 +394,10 @@ const startServer = async () => {
     console.log(`Server running on http://localhost:${PORT}`);
     if (process.env.NODE_ENV !== 'test') {
       startFraudGuardWorker({ io, intervalMs: 120000 });
+      const reminderTimer = setInterval(() => {
+        runPredictiveReminders({ io }).catch(() => {});
+      }, 6 * 60 * 60 * 1000);
+      if (typeof reminderTimer.unref === 'function') reminderTimer.unref();
     }
   });
 };

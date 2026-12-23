@@ -164,6 +164,15 @@ const bookingSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    earlyBirdDiscountInr: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    promoTag: {
+      type: String,
+      default: '',
+    },
     startedAt: {
       type: Date,
       default: null,
