@@ -231,13 +231,31 @@ export default function CustomerDashboard() {
       }
     };
 
+    const handleRouteRerouted = (payload) => {
+      if (!payload?.bookingId) return;
+      setBookings((prev) =>
+        prev.map((b) =>
+          b._id === payload.bookingId
+            ? {
+                ...b,
+                estimatedArrivalAt: payload.estimatedArrivalAt,
+                routeStopOrder: payload.routeStopOrder,
+              }
+            : b
+        )
+      );
+      toast(`Route updated! New ETA: ${payload.etaFormatted || 'Soon'}`, { icon: '🚗' });
+    };
+
     socket.on('status_update', handleStatusUpdate);
     socket.on('receive_message', handleIncomingChat);
     socket.on('points_earned', handlePointsEarned);
+    socket.on('route_rerouted', handleRouteRerouted);
     return () => {
       socket.off('status_update', handleStatusUpdate);
       socket.off('receive_message', handleIncomingChat);
       socket.off('points_earned', handlePointsEarned);
+      socket.off('route_rerouted', handleRouteRerouted);
     };
   }, [socket, user, updateUser, chatTarget?._id, triggerPointsCelebration]);
 
@@ -901,6 +919,21 @@ export default function CustomerDashboard() {
                           {booking.pointsDiscountInr > 0 && (
                             <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                               Saved ₹{booking.pointsDiscountInr}
+                            </span>
+                          )}
+                          {booking.status === 'Accepted' && booking.estimatedArrivalAt && (
+                            <span
+                              data-testid="booking-eta-pill"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800"
+                            >
+                              <Clock className="w-3 h-3" />
+                              ETA:{' '}
+                              {new Date(booking.estimatedArrivalAt).toLocaleTimeString('en-US', {
+                                hour: 'numeric',
+                                minute: '2-digit',
+                                hour12: true,
+                              })}
+                              {booking.routeStopOrder ? ` (Stop #${booking.routeStopOrder})` : ''}
                             </span>
                           )}
                         </div>

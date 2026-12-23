@@ -1524,4 +1524,121 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
       forecastRes.data.forecasts.some((f) => f.headline.includes('AC Gas Refilling'))
     );
   });
+
+  it('optimizes provider daily route with Nearest Neighbor, computes ETAs & fuel savings, and reroutes on Emergency acceptance', async () => {
+    const User = require('../models/User');
+    const Booking = require('../models/Booking');
+    const Notification = require('../models/Notification');
+
+    // Create a clean Customer + Provider pair to test exact multi-stop geometry
+    const provUser = await User.create({
+      name: 'Route Test Provider',
+      email: 'route.prov@skillbridge.com',
+      password: 'password123',
+      role: 'provider',
+      isVerified: true,
+      isAvailable: true,
+      isIdentityVerified: true,
+      kycStatus: 'Verified',
+      identityStatus: 'verified',
+      location: { type: 'Point', coordinates: [81.3414, 21.22636] },
+    });
+    const custUser = await User.create({
+      name: 'Route Test Customer',
+      email: 'route.cust@skillbridge.com',
+      password: 'password123',
+      role: 'customer',
+      isVerified: true,
+      location: { type: 'Point', coordinates: [81.3414, 21.22636] },
+    });
+
+    const provLogin = await api('/auth/login', {
+      method: 'POST',
+      body: { email: 'route.prov@skillbridge.com', password: 'password123' },
+    });
+    const routeProvToken = provLogin.data.token;
+
+    const dateKey = new Date(Date.now() + 13 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    // Stop A created first is FAR (81.48, 21.30); Stop B created second is CLOSE (81.345, 21.228)
+    // Unoptimized FIFO visits Origin -> Far -> Close; Nearest Neighbor visits Origin -> Close -> Far (saving distance!)
+    const [farBooking, closeBooking] = await Booking.create([
+      {
+        customer: custUser._id,
+        provider: provUser._id,
+        serviceCategory: 'Electrician',
+        status: 'Accepted',
+        paymentMethod: 'Online',
+        paymentStatus: 'Held_in_Escrow',
+        date: new Date(Date.now() + 13 * 24 * 60 * 60 * 1000),
+        bookingDateKey: dateKey,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Far Stop Sector',
+        problemDescription: 'Far maintenance check',
+        customerCoordinates: [81.48, 21.30],
+        totalPrice: 399,
+      },
+      {
+        customer: custUser._id,
+        provider: provUser._id,
+        serviceCategory: 'Electrician',
+        status: 'Accepted',
+        paymentMethod: 'Online',
+        paymentStatus: 'Held_in_Escrow',
+        date: new Date(Date.now() + 13 * 24 * 60 * 60 * 1000),
+        bookingDateKey: dateKey,
+        timeSlot: '11:00 AM - 01:00 PM',
+        address: 'Close Stop Sector',
+        problemDescription: 'Close inspection check',
+        customerCoordinates: [81.345, 21.228],
+        totalPrice: 399,
+      },
+    ]);
+
+    const optRes = await api('/provider/optimize-route', {
+      token: routeProvToken,
+    });
+    assert.equal(optRes.status, 200);
+    assert.equal(optRes.data.stops.length, 2);
+    // Closest stop should be Stop #1
+    assert.equal(optRes.data.stops[0].bookingId, closeBooking._id.toString());
+    assert.equal(optRes.data.stops[1].bookingId, farBooking._id.toString());
+    assert.equal(optRes.data.polyline.length, 3);
+    assert.ok(optRes.data.analytics.distanceSavedKm > 0);
+    assert.ok(optRes.data.analytics.fuelSavedInr > 0);
+    assert.ok(optRes.data.stops[0].etaFormatted.length > 0);
+
+    // Accept a new Pending EMERGENCY booking -> triggers auto-reroute & delay push notification
+    const emergBooking = await Booking.create({
+      customer: custUser._id,
+      provider: provUser._id,
+      serviceCategory: 'Electrician',
+      status: 'Pending',
+      isEmergency: true,
+      paymentMethod: 'Online',
+      paymentStatus: 'Held_in_Escrow',
+      date: new Date(Date.now() + 13 * 24 * 60 * 60 * 1000),
+      bookingDateKey: dateKey,
+      timeSlot: '02:00 PM - 04:00 PM',
+      address: 'Emergency Spark Location',
+      problemDescription: 'Urgent short circuit spark emergency',
+      customerCoordinates: [81.36, 21.24],
+      totalPrice: 499,
+    });
+
+    const emergAccept = await api(`/bookings/update-status/${emergBooking._id}`, {
+      method: 'PUT',
+      token: routeProvToken,
+      body: { status: 'Accepted' },
+    });
+    assert.equal(emergAccept.status, 200);
+    assert.equal(emergAccept.data.booking.routeStopOrder, 1);
+    assert.ok(emergAccept.data.booking.estimatedArrivalAt);
+
+    // Displaced customers received delay / reroute notifications
+    const rerouteNotifs = await Notification.find({
+      user: custUser._id,
+      title: { $regex: 'Re-Optimized', $options: 'i' },
+    });
+    assert.ok(rerouteNotifs.length >= 2);
+  });
 });

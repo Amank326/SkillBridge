@@ -173,6 +173,18 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    isEmergency: {
+      type: Boolean,
+      default: false,
+    },
+    estimatedArrivalAt: {
+      type: Date,
+      default: null,
+    },
+    routeStopOrder: {
+      type: Number,
+      default: null,
+    },
     startedAt: {
       type: Date,
       default: null,

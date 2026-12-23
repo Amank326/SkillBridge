@@ -18,6 +18,10 @@ const {
   awardCustomerPointsForBooking,
 } = require('../utils/rewards');
 const {
+  optimizeProviderRouteForUser,
+  handleEmergencyReroute,
+} = require('../utils/routeOptimizer');
+const {
   ALLOWED_TIME_SLOTS,
   resolveSmartSearch,
   computeSlotsForHours,
@@ -293,6 +297,7 @@ const createBooking = async (req, res) => {
       redeemPoints = 0,
       useSkillPoints = false,
       isEarlyBird = false,
+      isEmergency = false,
     } = req.body;
 
     if (!['Online', 'Cash'].includes(paymentMethod)) {
@@ -468,6 +473,11 @@ const createBooking = async (req, res) => {
       customerCoordinates: coords,
       basePrice: isRemote && resolvedBillingMode === 'Per_Minute' ? ratePerMinute : basePrice,
       surgeMultiplier: isRemote ? 1 : surgeMultiplier,
+      isEmergency:
+        Boolean(isEmergency) ||
+        /\b(emergency|urgent|immediately|right now|burst|short circuit|fire|spark)\b/i.test(
+          problemDescription
+        ),
       pointsRedeemed,
       pointsDiscountInr: discountInr,
       earlyBirdDiscountInr,
@@ -688,6 +698,25 @@ const updateBookingStatus = async (req, res) => {
     });
 
     await booking.save();
+
+    if (status === 'Accepted') {
+      if (req.body?.isEmergency === true && !booking.isEmergency) {
+        booking.isEmergency = true;
+        await booking.save();
+      }
+      await handleEmergencyReroute({
+        providerId: booking.provider,
+        acceptedBooking: booking,
+        io: req.app.get('io'),
+      }).catch(() => {});
+      const refreshedEta = await Booking.findById(booking._id).select(
+        'estimatedArrivalAt routeStopOrder isEmergency'
+      );
+      if (refreshedEta) {
+        booking.estimatedArrivalAt = refreshedEta.estimatedArrivalAt;
+        booking.routeStopOrder = refreshedEta.routeStopOrder;
+      }
+    }
 
     if (status === 'Completed') {
       await Promise.all([
@@ -1584,6 +1613,35 @@ const disputeBooking = async (req, res) => {
   }
 };
 
+/**
+ * @desc    Optimize provider's daily visit sequence using Google Maps Distance Matrix / Nearest Neighbor
+ * @route   GET /api/provider/optimize-route
+ * @access  Private (Provider)
+ */
+const optimizeProviderRoute = async (req, res) => {
+  try {
+    const { date, lat, lng, allAccepted } = req.query;
+    const originOverride =
+      lat !== undefined && lng !== undefined && lat !== '' && lng !== ''
+        ? [Number(lng), Number(lat)]
+        : null;
+
+    const result = await optimizeProviderRouteForUser({
+      providerId: req.user._id,
+      dateKey: date || null,
+      originOverride,
+      includeAllAccepted: allAccepted !== 'false',
+      persistEtas: true,
+    });
+
+    return res.status(200).json(result);
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to optimize provider route',
+    });
+  }
+};
+
 module.exports = {
   ALLOWED_TIME_SLOTS,
   createBooking,
@@ -1595,6 +1653,7 @@ module.exports = {
   markCashReceived,
   completeRemoteConsultation,
   disputeBooking,
+  optimizeProviderRoute,
   getVerifiedProvidersByCategory,
   getNearbyProviders,
   getProviderProfile,

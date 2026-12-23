@@ -21,10 +21,9 @@ const Message = require('./models/Message');
 const { authorizeBookingChat } = require('./controllers/chatController');
 const { scanChatMessageForBypass, startFraudGuardWorker } = require('./utils/fraudGuard');
 const { runPredictiveReminders } = require('./utils/predictiveMaintenance');
-const {
-  getNearbyProviders,
-  getProviderProfile,
-} = require('./controllers/bookingController');
+const { getNearbyProviders, getProviderProfile, optimizeProviderRoute } = require('./controllers/bookingController');
+const { protect } = require('./middleware/authMiddleware');
+const { roleCheck } = require('./middleware/roleCheck');
 
 if (!process.env.VERCEL) {
   dotenv.config({ path: path.join(__dirname, '.env') });
@@ -335,6 +334,7 @@ app.use('/api', async (req, res, next) => {
 });
 
 // API Routes
+app.get('/api/provider/optimize-route', protect, roleCheck('provider'), optimizeProviderRoute);
 app.get('/api/providers/nearby', getNearbyProviders);
 app.get('/api/providers/:id', getProviderProfile);
 app.use('/api/auth', authRoutes);

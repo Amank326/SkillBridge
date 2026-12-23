@@ -29,6 +29,7 @@ import {
   AlertTriangle,
   FileCheck2,
   Video,
+  Route,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -44,6 +45,7 @@ import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
 import RewardLevelCard from '../components/molecules/RewardLevelCard';
 import PointsCelebration from '../components/atoms/PointsCelebration';
 import SparePartsForecastWidget from '../components/organisms/SparePartsForecastWidget';
+import ProviderRouteMap from '../components/organisms/ProviderRouteMap';
 import ServerDownFallback from '../components/ServerDownFallback';
 import {
   PROVIDER_CATEGORY_OPTIONS,
@@ -491,12 +493,14 @@ export default function ProviderDashboard() {
 
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'route-plan', label: 'Daily Route Plan', icon: Route },
     { id: 'requests', label: `${t('navRequests')} (${pendingRequests.length})`, icon: Clock },
     { id: 'profile', label: `${t('navServices')} (${myServices.length})`, icon: Settings },
     { id: 'kyc', label: t('navIdentityVerification'), icon: BadgeCheck },
     { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
+  const showRoutePlan = activeSection === 'all' || activeSection === 'route-plan';
   const showRequests = activeSection === 'all' || activeSection === 'requests';
   const showProfile = activeSection === 'all' || activeSection === 'profile';
   const showKyc = activeSection === 'kyc' || (activeSection === 'all' && user?.kycStatus !== 'Verified');
@@ -552,6 +556,10 @@ export default function ProviderDashboard() {
 
         <PointsCelebration event={celebrationEvent} />
         <RewardLevelCard user={user} />
+
+        {showRoutePlan && !showTransactions && (
+          <ProviderRouteMap bookingsRefreshKey={bookings.length} />
+        )}
 
         {!showTransactions && <SparePartsForecastWidget />}
 

@@ -9,6 +9,7 @@ const {
   markCashReceived,
   completeRemoteConsultation,
   disputeBooking,
+  optimizeProviderRoute,
   getVerifiedProvidersByCategory,
   getNearbyProviders,
   getProviderProfile,
@@ -67,6 +68,12 @@ router.post(
   protect,
   roleCheck('customer'),
   disputeBooking
+);
+router.get(
+  '/provider/optimize-route',
+  protect,
+  roleCheck('provider'),
+  optimizeProviderRoute
 );
 
 module.exports = router;
