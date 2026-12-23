@@ -30,6 +30,7 @@ import {
   Volume2,
   ShieldAlert,
   Activity,
+  Users,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -52,6 +53,8 @@ import TierBadge from '../components/atoms/TierBadge';
 import RewardLevelCard from '../components/molecules/RewardLevelCard';
 import PointsCelebration from '../components/atoms/PointsCelebration';
 import HomeHealthWidget from '../components/organisms/HomeHealthWidget';
+import CommunityDealsSection from '../components/organisms/CommunityDealsSection';
+import CommunityDealModal from '../components/organisms/CommunityDealModal';
 import ServerDownFallback from '../components/ServerDownFallback';
 import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import {
@@ -105,6 +108,8 @@ export default function CustomerDashboard() {
   const [chatTarget, setChatTarget] = useState(null);
   const [videoCallTarget, setVideoCallTarget] = useState(null);
   const [disputeTarget, setDisputeTarget] = useState(null);
+  const [groupDealTarget, setGroupDealTarget] = useState(null);
+  const [dealsRefreshTrigger, setDealsRefreshTrigger] = useState(0);
   const [earlyBirdCategory, setEarlyBirdCategory] = useState('');
   const [celebrationEvent, setCelebrationEvent] = useState(null);
   const [unreadByBooking, setUnreadByBooking] = useState({});
@@ -377,6 +382,7 @@ export default function CustomerDashboard() {
 
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'community', label: 'Colony Deals', icon: Users },
     { id: 'home-health', label: 'My Home Health', icon: Activity },
     { id: 'ai-check', label: t('navAiCheck'), icon: Sparkles },
     { id: 'find', label: t('navMapProviders'), icon: Search },
@@ -384,6 +390,7 @@ export default function CustomerDashboard() {
     { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
+  const showCommunity = activeSection === 'all' || activeSection === 'community';
   const showHomeHealth = activeSection === 'all' || activeSection === 'home-health';
   const showAiCheck = activeSection === 'all' || activeSection === 'ai-check';
   const showFind = activeSection === 'all' || activeSection === 'find';
@@ -482,6 +489,18 @@ export default function CustomerDashboard() {
         {/* Predictive Maintenance: My Home Health Widget */}
         {showHomeHealth && !showTransactions && (
           <HomeHealthWidget onPreventiveBook={handlePreventiveBook} />
+        )}
+
+        {/* Group Booking & Neighborhood Discount: Happening in Your Colony */}
+        {showCommunity && !showTransactions && (
+          <CommunityDealsSection
+            centerCoords={centerCoords}
+            refreshTrigger={dealsRefreshTrigger}
+            onJoinedDeal={() => {
+              fetchMyBookings();
+              triggerPointsCelebration('+5 SkillPoints Joined Deal!', 'points');
+            }}
+          />
         )}
 
         {/* Section 0: AI Photo Diagnosis Hub ("AI Smart Check") */}
@@ -845,6 +864,15 @@ export default function CustomerDashboard() {
                           {t('bookNow')}
                         </button>
                       </div>
+                      <button
+                        type="button"
+                        data-testid="start-community-deal-btn"
+                        onClick={() => setGroupDealTarget(provider)}
+                        className="mt-2 w-full py-1.5 px-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        Start Community Deal (Up to 30% Off)
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -1208,6 +1236,22 @@ export default function CustomerDashboard() {
           setBookings((prev) =>
             prev.map((b) => (b._id === updatedBooking._id ? updatedBooking : b))
           );
+        }}
+      />
+
+      <CommunityDealModal
+        isOpen={Boolean(groupDealTarget)}
+        onClose={() => setGroupDealTarget(null)}
+        provider={groupDealTarget}
+        onDealCreated={(resData) => {
+          setDealsRefreshTrigger((prev) => prev + 1);
+          fetchMyBookings();
+          if (resData?.leaderPointsEarned) {
+            triggerPointsCelebration(
+              `+${resData.leaderPointsEarned} Community Leader SkillPoints!`,
+              'points'
+            );
+          }
         }}
       />
 

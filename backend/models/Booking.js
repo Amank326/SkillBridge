@@ -185,6 +185,16 @@ const bookingSchema = new mongoose.Schema(
       type: Number,
       default: null,
     },
+    groupDeal: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'GroupDeal',
+      default: null,
+      index: true,
+    },
+    isGroupDeal: {
+      type: Boolean,
+      default: false,
+    },
     startedAt: {
       type: Date,
       default: null,

@@ -17,6 +17,7 @@ const adminRoutes = require('./routes/adminRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const chatRoutes = require('./routes/chatRoutes');
 const aiRoutes = require('./routes/aiRoutes');
+const groupDealRoutes = require('./routes/groupDealRoutes');
 const Message = require('./models/Message');
 const { authorizeBookingChat } = require('./controllers/chatController');
 const { scanChatMessageForBypass, startFraudGuardWorker } = require('./utils/fraudGuard');
@@ -345,6 +346,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/group-deals', groupDealRoutes);
 
 // Serve built React frontend static files in production (or whenever dist/ exists)
 const frontendDistPath = path.resolve(__dirname, '..', 'frontend', 'dist');

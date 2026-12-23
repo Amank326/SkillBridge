@@ -1559,9 +1559,9 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     const routeProvToken = provLogin.data.token;
 
     const dateKey = new Date(Date.now() + 13 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    // Stop A created first is FAR (81.48, 21.30); Stop B created second is CLOSE (81.345, 21.228)
-    // Unoptimized FIFO visits Origin -> Far -> Close; Nearest Neighbor visits Origin -> Close -> Far (saving distance!)
-    const [farBooking, closeBooking] = await Booking.create([
+    // Explicit createdAt order creates a zig-zag FIFO (Origin -> Far East -> Close -> East2)
+    // Nearest Neighbor visits Close -> Far East -> East2, avoiding the cross-city backtrack!
+    const [farBooking, closeBooking, eastNeighborBooking] = await Booking.create([
       {
         customer: custUser._id,
         provider: provUser._id,
@@ -1572,10 +1572,11 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
         date: new Date(Date.now() + 13 * 24 * 60 * 60 * 1000),
         bookingDateKey: dateKey,
         timeSlot: '09:00 AM - 11:00 AM',
-        address: 'Far Stop Sector',
+        address: 'Far East Stop',
         problemDescription: 'Far maintenance check',
-        customerCoordinates: [81.48, 21.30],
+        customerCoordinates: [81.48, 21.22636],
         totalPrice: 399,
+        createdAt: new Date(Date.now() - 30000),
       },
       {
         customer: custUser._id,
@@ -1591,6 +1592,23 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
         problemDescription: 'Close inspection check',
         customerCoordinates: [81.345, 21.228],
         totalPrice: 399,
+        createdAt: new Date(Date.now() - 20000),
+      },
+      {
+        customer: custUser._id,
+        provider: provUser._id,
+        serviceCategory: 'Electrician',
+        status: 'Accepted',
+        paymentMethod: 'Online',
+        paymentStatus: 'Held_in_Escrow',
+        date: new Date(Date.now() + 13 * 24 * 60 * 60 * 1000),
+        bookingDateKey: dateKey,
+        timeSlot: '02:00 PM - 04:00 PM',
+        address: 'East Neighbor Stop',
+        problemDescription: 'East inspection check',
+        customerCoordinates: [81.49, 21.227],
+        totalPrice: 399,
+        createdAt: new Date(Date.now() - 10000),
       },
     ]);
 
@@ -1598,11 +1616,12 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
       token: routeProvToken,
     });
     assert.equal(optRes.status, 200);
-    assert.equal(optRes.data.stops.length, 2);
-    // Closest stop should be Stop #1
+    assert.equal(optRes.data.stops.length, 3);
+    // Closest stop should be Stop #1, then Far East -> East Neighbor
     assert.equal(optRes.data.stops[0].bookingId, closeBooking._id.toString());
     assert.equal(optRes.data.stops[1].bookingId, farBooking._id.toString());
-    assert.equal(optRes.data.polyline.length, 3);
+    assert.equal(optRes.data.stops[2].bookingId, eastNeighborBooking._id.toString());
+    assert.equal(optRes.data.polyline.length, 4);
     assert.ok(optRes.data.analytics.distanceSavedKm > 0);
     assert.ok(optRes.data.analytics.fuelSavedInr > 0);
     assert.ok(optRes.data.stops[0].etaFormatted.length > 0);
@@ -1640,5 +1659,133 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
       title: { $regex: 'Re-Optimized', $options: 'i' },
     });
     assert.ok(rerouteNotifs.length >= 2);
+  });
+
+  it('clusters Group Bookings within 500m, unlocks 15% & 30% discounts, rewards Community Leader, and bundles Mega Bookings for Providers', async () => {
+    const User = require('../models/User');
+    const Booking = require('../models/Booking');
+
+    // Create 5 neighbors inside 500m + 1 outside (> 5km away)
+    const neighborTokens = [];
+    for (let i = 1; i <= 4; i += 1) {
+      await User.create({
+        name: `Colony Neighbor ${i}`,
+        email: `neighbor${i}@skillbridge.com`,
+        password: 'password123',
+        role: 'customer',
+        isVerified: true,
+        location: { type: 'Point', coordinates: [81.3414 + i * 0.0005, 21.22636] },
+      });
+      const loginRes = await api('/auth/login', {
+        method: 'POST',
+        body: { email: `neighbor${i}@skillbridge.com`, password: 'password123' },
+      });
+      neighborTokens.push(loginRes.data.token);
+    }
+
+    await User.create({
+      name: 'Far Outside Neighbor',
+      email: 'far.neighbor@skillbridge.com',
+      password: 'password123',
+      role: 'customer',
+      isVerified: true,
+      location: { type: 'Point', coordinates: [81.45, 21.30] },
+    });
+    const farLogin = await api('/auth/login', {
+      method: 'POST',
+      body: { email: 'far.neighbor@skillbridge.com', password: 'password123' },
+    });
+
+    const dateKey = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    // 1. Customer starts Community Deal
+    const startDeal = await api('/group-deals', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        colonyName: 'Sector 6 Block A',
+        houseAddress: 'House 101, Sector 6 Block A',
+        date: dateKey,
+        timeSlot: '09:00 AM - 11:00 AM',
+        coordinates: [81.3414, 21.22636],
+      },
+    });
+    assert.equal(startDeal.status, 201);
+    assert.equal(startDeal.data.leaderPointsEarned, 15);
+    assert.equal(startDeal.data.deal.discountPercent, 0);
+    const dealId = startDeal.data.deal._id;
+
+    // 2. Customer >500m away is rejected
+    const farJoin = await api(`/group-deals/${dealId}/join`, {
+      method: 'POST',
+      token: farLogin.data.token,
+      body: { houseAddress: 'Far Villa', coordinates: [81.45, 21.30] },
+    });
+    assert.equal(farJoin.status, 400);
+
+    // 3. Nearby deals query within 500m returns deal
+    const nearbyDeals = await api('/group-deals/nearby?lat=21.22636&lng=81.3414&radiusMeters=500', {
+      token: neighborTokens[0],
+    });
+    assert.equal(nearbyDeals.status, 200);
+    assert.ok(nearbyDeals.data.deals.some((d) => d._id === dealId));
+
+    // 4. Neighbors 1..4 join -> House 3 unlocks 15% OFF; House 5 unlocks 30% OFF
+    await api(`/group-deals/${dealId}/join`, {
+      method: 'POST',
+      token: neighborTokens[0],
+      body: { houseAddress: 'House 102', coordinates: [81.3416, 21.2264] },
+    });
+    const house3Join = await api(`/group-deals/${dealId}/join`, {
+      method: 'POST',
+      token: neighborTokens[1],
+      body: { houseAddress: 'House 103', coordinates: [81.3417, 21.2264] },
+    });
+    assert.equal(house3Join.status, 200);
+    assert.equal(house3Join.data.deal.discountPercent, 15);
+    assert.equal(house3Join.data.deal.pricing.neededFor30, 2);
+
+    await api(`/group-deals/${dealId}/join`, {
+      method: 'POST',
+      token: neighborTokens[2],
+      body: { houseAddress: 'House 104', coordinates: [81.3418, 21.2264] },
+    });
+    const house5Join = await api(`/group-deals/${dealId}/join`, {
+      method: 'POST',
+      token: neighborTokens[3],
+      body: { houseAddress: 'House 105', coordinates: [81.3419, 21.2264] },
+    });
+    assert.equal(house5Join.status, 200);
+    assert.equal(house5Join.data.deal.participants.length, 5);
+    assert.equal(house5Join.data.deal.discountPercent, 30);
+
+    // Verify all 5 child bookings dynamically dropped price by 30%
+    const childBookings = await Booking.find({ groupDeal: dealId });
+    assert.equal(childBookings.length, 5);
+    assert.ok(childBookings.every((b) => b.totalPrice === house5Join.data.deal.currentPricePerHouse));
+
+    // 5. Provider views Mega Booking & bulk-accepts + completes all 5 sub-tasks
+    const megaRes = await api('/group-deals/provider/mega-bookings', { token: providerToken });
+    assert.equal(megaRes.status, 200);
+    const mega = megaRes.data.megaBookings.find((m) => m._id === dealId);
+    assert.ok(mega);
+    assert.equal(mega.participants.length, 5);
+
+    const bulkAccept = await api(`/group-deals/provider/${dealId}/status`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Accepted' },
+    });
+    assert.equal(bulkAccept.status, 200);
+    assert.equal(bulkAccept.data.megaBooking.status, 'Accepted');
+
+    const bulkComplete = await api(`/group-deals/provider/${dealId}/status`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Completed' },
+    });
+    assert.equal(bulkComplete.status, 200);
+    assert.equal(bulkComplete.data.megaBooking.status, 'Completed');
   });
 });

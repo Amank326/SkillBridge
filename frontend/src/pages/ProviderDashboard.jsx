@@ -46,6 +46,7 @@ import RewardLevelCard from '../components/molecules/RewardLevelCard';
 import PointsCelebration from '../components/atoms/PointsCelebration';
 import SparePartsForecastWidget from '../components/organisms/SparePartsForecastWidget';
 import ProviderRouteMap from '../components/organisms/ProviderRouteMap';
+import ProviderMegaBookings from '../components/organisms/ProviderMegaBookings';
 import ServerDownFallback from '../components/ServerDownFallback';
 import {
   PROVIDER_CATEGORY_OPTIONS,
@@ -559,6 +560,10 @@ export default function ProviderDashboard() {
 
         {showRoutePlan && !showTransactions && (
           <ProviderRouteMap bookingsRefreshKey={bookings.length} />
+        )}
+
+        {showRequests && !showTransactions && (
+          <ProviderMegaBookings onStatusUpdated={loadProviderDashboard} />
         )}
 
         {!showTransactions && <SparePartsForecastWidget />}
