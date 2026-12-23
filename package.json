@@ -14,6 +14,8 @@
     "dev:backend": "npm run dev --prefix backend",
     "dev:frontend": "npm run dev --prefix frontend",
     "deploy:vercel": "vercel --prod --yes",
-    "deploy:docker": "docker build -t amank326/skillbridge:latest . && docker push amank326/skillbridge:latest"
+    "docker:up": "docker compose up --build -d",
+    "docker:down": "docker compose down",
+    "deploy:docker": "docker compose build && docker compose push"
   }
 }
