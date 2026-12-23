@@ -195,6 +195,14 @@ const bookingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isIoTTriggered: {
+      type: Boolean,
+      default: false,
+    },
+    iotDeviceId: {
+      type: String,
+      default: '',
+    },
     startedAt: {
       type: Date,
       default: null,

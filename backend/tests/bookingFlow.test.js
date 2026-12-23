@@ -14,6 +14,7 @@ const Review = require('../models/Review');
 const Notification = require('../models/Notification');
 const SearchLog = require('../models/SearchLog');
 const Message = require('../models/Message');
+const SmartDevice = require('../models/SmartDevice');
 const { setVisionAnalyzer, resetVisionAnalyzer } = require('../controllers/aiController');
 
 let mongod;
@@ -1787,5 +1788,86 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     });
     assert.equal(bulkComplete.status, 200);
     assert.equal(bulkComplete.data.megaBooking.status, 'Completed');
+  });
+
+  it('19. IoT Smart Home OAuth 2.0 linking, telemetry webhook auth & zero-click critical booking', async () => {
+    // 1. Customer authorizes Smart Washing Machine via OAuth 2.0
+    const authRes = await api('/iot/oauth/authorize', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        deviceId: 'SB-WM-901',
+        name: 'Laundry Room Smart Washer',
+        applianceType: 'Smart Washing Machine',
+        manufacturer: 'Bosch HomeConnect',
+        autoBookingEnabled: true,
+      },
+    });
+    assert.equal(authRes.status, 201);
+    assert.equal(authRes.data.oauth.tokenType, 'Bearer');
+    assert.ok(authRes.data.oauth.accessToken.startsWith('sb_iot_'));
+    const deviceDbId = authRes.data.device._id;
+    const deviceBearer = authRes.data.oauth.accessToken;
+
+    // 2. Webhook rejects missing or invalid OAuth Bearer token with 401
+    const unauthWebhook = await api('/iot/webhook/telemetry', {
+      method: 'POST',
+      body: { deviceId: 'SB-WM-901', usageHours: 4.5, healthScore: 88 },
+    });
+    assert.equal(unauthWebhook.status, 401);
+
+    const badWebhook = await api('/iot/webhook/telemetry', {
+      method: 'POST',
+      token: 'sb_iot_wrong_token',
+      body: { deviceId: 'SB-WM-901', usageHours: 4.5, healthScore: 88 },
+    });
+    assert.equal(badWebhook.status, 401);
+
+    // 3. Valid OAuth Bearer webhook pushes Critical Fault -> triggers Zero-Click Pending Booking
+    const critWebhook = await api('/iot/webhook/telemetry', {
+      method: 'POST',
+      token: deviceBearer,
+      body: {
+        deviceId: 'SB-WM-901',
+        usageHours: 11.4,
+        healthScore: 22,
+        severity: 'Critical',
+        faultCode: 'E-MTR-09',
+        faultMessage: 'motor overload stall detected',
+      },
+    });
+    assert.equal(critWebhook.status, 200);
+    assert.equal(critWebhook.data.device.status, 'Faulty');
+    assert.equal(critWebhook.data.zeroClickTriggered, true);
+    assert.equal(critWebhook.data.autoBooking.status, 'Pending');
+    assert.equal(critWebhook.data.autoBooking.isIoTTriggered, true);
+    assert.equal(critWebhook.data.autoBooking.iotDeviceId, 'SB-WM-901');
+    assert.ok(Array.isArray(critWebhook.data.recommendedExperts));
+    assert.ok(critWebhook.data.recommendedExperts.length >= 1);
+
+    // Verify notification stored in DB with IoT alert text
+    const iotNotif = await Notification.findOne({
+      booking: critWebhook.data.autoBooking._id,
+      title: /IoT Critical Alert/i,
+    });
+    assert.ok(iotNotif);
+    assert.match(iotNotif.message, /detected a/i);
+
+    // 4. Customer revokes device OAuth 2.0 token -> subsequent webhook calls return 401
+    const revokeRes = await api(`/iot/devices/${deviceDbId}/revoke`, {
+      method: 'DELETE',
+      token: customerToken,
+    });
+    assert.equal(revokeRes.status, 200);
+
+    const revokedDevice = await SmartDevice.findById(deviceDbId);
+    assert.equal(revokedDevice.isRevoked, true);
+
+    const afterRevokeWebhook = await api('/iot/webhook/telemetry', {
+      method: 'POST',
+      token: deviceBearer,
+      body: { deviceId: 'SB-WM-901', usageHours: 3.1, healthScore: 90 },
+    });
+    assert.equal(afterRevokeWebhook.status, 401);
   });
 });

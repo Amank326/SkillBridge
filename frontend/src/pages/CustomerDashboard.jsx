@@ -31,6 +31,7 @@ import {
   ShieldAlert,
   Activity,
   Users,
+  Cpu,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -55,6 +56,7 @@ import PointsCelebration from '../components/atoms/PointsCelebration';
 import HomeHealthWidget from '../components/organisms/HomeHealthWidget';
 import CommunityDealsSection from '../components/organisms/CommunityDealsSection';
 import CommunityDealModal from '../components/organisms/CommunityDealModal';
+import SmartHomeSection from '../components/organisms/SmartHomeSection';
 import ServerDownFallback from '../components/ServerDownFallback';
 import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import {
@@ -110,6 +112,7 @@ export default function CustomerDashboard() {
   const [disputeTarget, setDisputeTarget] = useState(null);
   const [groupDealTarget, setGroupDealTarget] = useState(null);
   const [dealsRefreshTrigger, setDealsRefreshTrigger] = useState(0);
+  const [iotRefreshTrigger, setIotRefreshTrigger] = useState(0);
   const [earlyBirdCategory, setEarlyBirdCategory] = useState('');
   const [celebrationEvent, setCelebrationEvent] = useState(null);
   const [unreadByBooking, setUnreadByBooking] = useState({});
@@ -252,15 +255,30 @@ export default function CustomerDashboard() {
       toast(`Route updated! New ETA: ${payload.etaFormatted || 'Soon'}`, { icon: '🚗' });
     };
 
+    const handleIoTCriticalAlert = (payload) => {
+      if (payload?.booking) {
+        setBookings((prev) => {
+          const exists = prev.some((b) => b._id === payload.booking._id);
+          return exists ? prev : [payload.booking, ...prev];
+        });
+      }
+      setIotRefreshTrigger((prev) => prev + 1);
+      toast.error(payload?.message || 'Smart appliance critical alert received!', {
+        duration: 6000,
+      });
+    };
+
     socket.on('status_update', handleStatusUpdate);
     socket.on('receive_message', handleIncomingChat);
     socket.on('points_earned', handlePointsEarned);
     socket.on('route_rerouted', handleRouteRerouted);
+    socket.on('iot_critical_alert', handleIoTCriticalAlert);
     return () => {
       socket.off('status_update', handleStatusUpdate);
       socket.off('receive_message', handleIncomingChat);
       socket.off('points_earned', handlePointsEarned);
       socket.off('route_rerouted', handleRouteRerouted);
+      socket.off('iot_critical_alert', handleIoTCriticalAlert);
     };
   }, [socket, user, updateUser, chatTarget?._id, triggerPointsCelebration]);
 
@@ -382,6 +400,7 @@ export default function CustomerDashboard() {
 
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'smart-home', label: 'My Smart Home', icon: Cpu },
     { id: 'community', label: 'Colony Deals', icon: Users },
     { id: 'home-health', label: 'My Home Health', icon: Activity },
     { id: 'ai-check', label: t('navAiCheck'), icon: Sparkles },
@@ -390,6 +409,7 @@ export default function CustomerDashboard() {
     { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
+  const showSmartHome = activeSection === 'all' || activeSection === 'smart-home';
   const showCommunity = activeSection === 'all' || activeSection === 'community';
   const showHomeHealth = activeSection === 'all' || activeSection === 'home-health';
   const showAiCheck = activeSection === 'all' || activeSection === 'ai-check';
@@ -485,6 +505,16 @@ export default function CustomerDashboard() {
 
         <PointsCelebration event={celebrationEvent} />
         <RewardLevelCard user={user} />
+
+        {/* IoT Smart Home Integration: My Smart Home + Chart.js Usage vs Health */}
+        {showSmartHome && !showTransactions && (
+          <SmartHomeSection
+            refreshTrigger={iotRefreshTrigger}
+            onZeroClickBooking={() => {
+              fetchMyBookings();
+            }}
+          />
+        )}
 
         {/* Predictive Maintenance: My Home Health Widget */}
         {showHomeHealth && !showTransactions && (
