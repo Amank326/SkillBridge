@@ -1339,4 +1339,132 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
       walletBefore + targetBooking.totalPrice
     );
   });
+
+  it('awards SkillPoints, redeems points at checkout, awards 5-star Provider XP & promotes Tiers in search ranking', async () => {
+    const User = require('../models/User');
+    const Booking = require('../models/Booking');
+    const Service = require('../models/Service');
+
+    // 1. Complete & pay an Online booking -> customer earns 5 pts per ₹100 (₹500 -> 25 pts)
+    const dateKey1 = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const b1Res = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: dateKey1,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Sector 8, Bhilai',
+        problemDescription: 'Full room socket wiring inspection',
+        paymentMethod: 'Online',
+      },
+    });
+    assert.equal(b1Res.status, 201);
+    const b1Id = b1Res.data.booking._id;
+    const customerId = b1Res.data.booking.customer._id || b1Res.data.booking.customer;
+
+    await api(`/bookings/update-status/${b1Id}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Accepted' },
+    });
+    const custB = await api('/bookings/my-bookings', { token: customerToken });
+    const startCode1 = custB.data.bookings.find((b) => b._id === b1Id).startCode;
+
+    await api(`/bookings/update-status/${b1Id}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'In Progress', startCode: startCode1 },
+    });
+    await api(`/bookings/update-status/${b1Id}`, {
+      method: 'PUT',
+      token: providerToken,
+      body: { status: 'Completed' },
+    });
+
+    const escRes = await api(`/bookings/release-escrow/${b1Id}`, {
+      method: 'PUT',
+      token: customerToken,
+    });
+    assert.equal(escRes.status, 200);
+    const expectedEarned = Math.floor(b1Res.data.booking.totalPrice / 100) * 5;
+    assert.equal(escRes.data.pointsEarned, expectedEarned);
+    assert.equal(escRes.data.booking.pointsEarned, expectedEarned);
+
+    // 2. Redeem 20 SkillPoints at checkout (10 pts = ₹1 -> ₹2 discount)
+    const custBeforeRedeem = await User.findById(customerId);
+    assert.ok(custBeforeRedeem.points >= 20);
+
+    const dateKey2 = new Date(Date.now() + 11 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const b2Res = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: dateKey2,
+        timeSlot: '11:00 AM - 01:00 PM',
+        address: 'Sector 8, Bhilai',
+        problemDescription: 'Ceiling fan regulator replacement check',
+        paymentMethod: 'Online',
+        redeemPoints: 20,
+      },
+    });
+    assert.equal(b2Res.status, 201);
+    assert.equal(b2Res.data.booking.pointsRedeemed, 20);
+    assert.equal(b2Res.data.booking.pointsDiscountInr, 2);
+    assert.equal(b2Res.data.booking.totalPrice, b1Res.data.booking.totalPrice - 2);
+
+    const custAfterRedeem = await User.findById(customerId);
+    assert.equal(custAfterRedeem.totalPointsSavedInr, 2);
+
+    // 3. Seed provider XP near 500 threshold, submit 5-star review -> +50 XP & promote Bronze -> Silver
+    await User.findByIdAndUpdate(providerId, { xp: 480, badge: 'Bronze' });
+    const revRes = await api('/reviews/add', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        bookingId: b1Id,
+        rating: 5,
+        comment: 'Super fast and clean work!',
+      },
+    });
+    assert.equal(revRes.status, 201);
+    assert.equal(revRes.data.xpAwarded.xpAdded, 50);
+    assert.equal(revRes.data.xpAwarded.xp, 530);
+    assert.equal(revRes.data.xpAwarded.newBadge, 'Silver');
+    assert.equal(revRes.data.xpAwarded.promoted, true);
+
+    // Verify Gold provider ranks higher than Silver/Bronze in search results
+    const secondProv = await User.create({
+      name: 'Gold Tier Electrician',
+      email: 'gold.elec@skillbridge.com',
+      password: 'password123',
+      role: 'provider',
+      isVerified: true,
+      isAvailable: true,
+      isIdentityVerified: true,
+      kycStatus: 'Verified',
+      identityStatus: 'verified',
+      xp: 2200,
+      badge: 'Gold',
+      subscriptionTier: 'Pro',
+      location: { type: 'Point', coordinates: [81.3414, 21.22636] },
+    });
+    await Service.create({
+      provider: secondProv._id,
+      category: 'Electrician',
+      price: 450,
+      experience: 6,
+      description: 'Gold Pro Electrician',
+    });
+
+    const rankedRes = await api(
+      '/bookings/providers/nearby?lat=21.22636&lng=81.3414&radius=25&category=Electrician'
+    );
+    assert.equal(rankedRes.status, 200);
+    assert.equal(rankedRes.data.providers[0].badge, 'Gold');
+    assert.ok(rankedRes.data.providers.some((p) => p.badge === 'Silver'));
+  });
 });

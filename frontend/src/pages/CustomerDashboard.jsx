@@ -47,6 +47,9 @@ import VideoCall from '../components/organisms/VideoCall';
 import VoiceAssistantModal from '../components/organisms/VoiceAssistantModal';
 import DisputeModal from '../components/organisms/DisputeModal';
 import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
+import TierBadge from '../components/atoms/TierBadge';
+import RewardLevelCard from '../components/molecules/RewardLevelCard';
+import PointsCelebration from '../components/atoms/PointsCelebration';
 import ServerDownFallback from '../components/ServerDownFallback';
 import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import {
@@ -100,7 +103,13 @@ export default function CustomerDashboard() {
   const [chatTarget, setChatTarget] = useState(null);
   const [videoCallTarget, setVideoCallTarget] = useState(null);
   const [disputeTarget, setDisputeTarget] = useState(null);
+  const [celebrationEvent, setCelebrationEvent] = useState(null);
   const [unreadByBooking, setUnreadByBooking] = useState({});
+
+  const triggerPointsCelebration = useCallback((label, type = 'points') => {
+    setCelebrationEvent({ id: Date.now(), label, type });
+    setTimeout(() => setCelebrationEvent(null), 2600);
+  }, []);
 
   const fetchProviders = useCallback(async () => {
     setLoadingProviders(true);
@@ -211,13 +220,23 @@ export default function CustomerDashboard() {
       }
     };
 
+    const handlePointsEarned = (payload) => {
+      if (!payload?.pointsEarned) return;
+      triggerPointsCelebration(`+${payload.pointsEarned} SkillPoints Earned!`, 'points');
+      if (user && updateUser && typeof payload.totalPoints === 'number') {
+        updateUser({ ...user, points: payload.totalPoints });
+      }
+    };
+
     socket.on('status_update', handleStatusUpdate);
     socket.on('receive_message', handleIncomingChat);
+    socket.on('points_earned', handlePointsEarned);
     return () => {
       socket.off('status_update', handleStatusUpdate);
       socket.off('receive_message', handleIncomingChat);
+      socket.off('points_earned', handlePointsEarned);
     };
-  }, [socket, user?.id, user?._id, chatTarget?._id]);
+  }, [socket, user, updateUser, chatTarget?._id, triggerPointsCelebration]);
 
   const handleDetectMyLocation = () => {
     if (!navigator.geolocation) {
@@ -300,6 +319,16 @@ export default function CustomerDashboard() {
       setBookings((prev) =>
         prev.map((b) => (b._id === bookingId ? data.booking : b))
       );
+      if (data.pointsEarned > 0) {
+        triggerPointsCelebration(`+${data.pointsEarned} SkillPoints Earned!`, 'points');
+        if (user && updateUser) {
+          updateUser({
+            ...user,
+            points: Number(user.points || 0) + Number(data.pointsEarned),
+            xp: Number(user.xp || 0) + Number(data.pointsEarned),
+          });
+        }
+      }
       toast.success(data.message || 'Escrow released to provider!');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not release escrow.');
@@ -391,6 +420,9 @@ export default function CustomerDashboard() {
             <span>{t('walletBalance')}: ₹{user?.walletBalance ?? 0}</span>
           </div>
         </div>
+
+        <PointsCelebration event={celebrationEvent} />
+        <RewardLevelCard user={user} />
 
         {/* Section 0: AI Photo Diagnosis Hub ("AI Smart Check") */}
         {showAiCheck && !showTransactions && (
@@ -648,6 +680,7 @@ export default function CustomerDashboard() {
                             </span>
                           )}
                           <TrustScoreBadge score={provider.trustScore ?? 80} compact />
+                          <TierBadge badge={provider.badge || 'Bronze'} compact />
                         </div>
 
                         <div className="flex items-start justify-between gap-3">
@@ -816,6 +849,16 @@ export default function CustomerDashboard() {
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
                               <Video className="w-3 h-3" />
                               Remote Video
+                            </span>
+                          )}
+                          {booking.pointsEarned > 0 && (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                              +{booking.pointsEarned} SkillPoints
+                            </span>
+                          )}
+                          {booking.pointsDiscountInr > 0 && (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                              Saved ₹{booking.pointsDiscountInr}
                             </span>
                           )}
                         </div>

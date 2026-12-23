@@ -41,6 +41,8 @@ import TransactionsSection from '../components/organisms/TransactionsSection';
 import ChatWindow from '../components/organisms/ChatWindow';
 import VideoCall from '../components/organisms/VideoCall';
 import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
+import RewardLevelCard from '../components/molecules/RewardLevelCard';
+import PointsCelebration from '../components/atoms/PointsCelebration';
 import ServerDownFallback from '../components/ServerDownFallback';
 import {
   PROVIDER_CATEGORY_OPTIONS,
@@ -93,6 +95,7 @@ export default function ProviderDashboard() {
   const [rejectReason, setRejectReason] = useState('');
   const [chatTarget, setChatTarget] = useState(null);
   const [videoCallTarget, setVideoCallTarget] = useState(null);
+  const [celebrationEvent, setCelebrationEvent] = useState(null);
   const [unreadByBooking, setUnreadByBooking] = useState({});
 
   const [profileForm, setProfileForm] = useState({
@@ -202,16 +205,34 @@ export default function ProviderDashboard() {
       }
     };
 
+    const handleMilestone = (payload) => {
+      if (!payload?.badge) return;
+      const msg = `Congratulations! You've been promoted to ${payload.badge} Provider!`;
+      setCelebrationEvent({ id: Date.now(), label: msg, type: 'milestone' });
+      setTimeout(() => setCelebrationEvent(null), 3200);
+      toast.success(msg);
+      if (user && updateUser) {
+        updateUser({
+          ...user,
+          badge: payload.badge,
+          xp: payload.xp ?? user.xp,
+          ...(payload.badge === 'Gold' ? { subscriptionTier: 'Pro' } : {}),
+        });
+      }
+    };
+
     socket.on('new_booking', handleNewBooking);
     socket.on('status_update', handleStatusUpdate);
     socket.on('receive_message', handleIncomingChat);
+    socket.on('milestone_promoted', handleMilestone);
 
     return () => {
       socket.off('new_booking', handleNewBooking);
       socket.off('status_update', handleStatusUpdate);
       socket.off('receive_message', handleIncomingChat);
+      socket.off('milestone_promoted', handleMilestone);
     };
-  }, [socket, user?.id, user?._id, chatTarget?._id]);
+  }, [socket, user, updateUser, chatTarget?._id]);
 
   const pendingRequests = bookings.filter((b) => b.status === 'Pending');
   const activeJobs = bookings.filter((b) =>
@@ -527,6 +548,9 @@ export default function ProviderDashboard() {
             </span>
           )}
         </div>
+
+        <PointsCelebration event={celebrationEvent} />
+        <RewardLevelCard user={user} />
 
         {/* Identity Verification (KYC) Submission Card */}
         {showKyc && !showTransactions && (

@@ -16,6 +16,7 @@ import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import Navbar from '../components/organisms/Navbar';
 import BookingModal from '../components/organisms/BookingModal';
+import TierBadge from '../components/atoms/TierBadge';
 import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
 
 export default function ProviderProfilePage() {
@@ -132,6 +133,7 @@ export default function ProviderProfilePage() {
                         </span>
                       )}
                       <TrustScoreBadge score={provider.trustScore ?? 80} />
+                      <TierBadge badge={provider.badge || 'Bronze'} />
                     </div>
 
                     <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-2">

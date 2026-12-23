@@ -149,6 +149,21 @@ const bookingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    pointsEarned: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    pointsRedeemed: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    pointsDiscountInr: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     startedAt: {
       type: Date,
       default: null,

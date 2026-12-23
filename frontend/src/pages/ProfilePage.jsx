@@ -22,6 +22,7 @@ import Navbar from '../components/organisms/Navbar';
 import FormField from '../components/molecules/FormField';
 import Button from '../components/atoms/Button';
 import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
+import RewardLevelCard from '../components/molecules/RewardLevelCard';
 
 export default function ProfilePage() {
   const { user, role, updateUser } = useAuth();
@@ -282,6 +283,10 @@ export default function ProfilePage() {
               {error}
             </div>
           )}
+
+          <div className="mt-5">
+            <RewardLevelCard user={user} />
+          </div>
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <FormField

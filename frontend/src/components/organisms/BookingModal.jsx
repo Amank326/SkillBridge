@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Calendar, Clock, MapPin, FileText, ShieldCheck, Zap, Banknote, CreditCard, Video, Home } from 'lucide-react';
+import { X, Calendar, Clock, MapPin, FileText, ShieldCheck, Zap, Banknote, CreditCard, Video, Home, Gift } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/axios';
 import Button from '../atoms/Button';
@@ -8,7 +8,7 @@ import { TIME_SLOTS, formatHourLabel } from '../../constants/categories';
 import { calculateSurgePreview } from '../../utils/validators';
 
 export default function BookingModal({ isOpen, onClose, provider, selectedService, onBooked }) {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const todayStr = new Date().toISOString().slice(0, 10);
   const tomorrowStr = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
@@ -31,6 +31,7 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
   const [paymentMethod, setPaymentMethod] = useState('Online');
   const [serviceType, setServiceType] = useState('Physical');
   const [billingMode, setBillingMode] = useState('Fixed');
+  const [useSkillPoints, setUseSkillPoints] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -61,6 +62,16 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
     : calculateSurgePreview(activePrice, timeSlot);
   const startHour = selectedService?.availabilityStartHour ?? provider.availabilityStartHour ?? 9;
   const endHour = selectedService?.availabilityEndHour ?? provider.availabilityEndHour ?? 18;
+
+  const availablePoints = Math.max(0, Math.floor(Number(user?.points ?? 0)));
+  const canRedeemPoints =
+    availablePoints >= 10 && !(isRemote && billingMode === 'Per_Minute');
+  const maxDiscountInr = canRedeemPoints
+    ? Math.min(Math.floor(availablePoints / 10), Math.max(0, Math.floor(surgeInfo.finalPrice) - 1))
+    : 0;
+  const pointsToRedeem = useSkillPoints ? maxDiscountInr * 10 : 0;
+  const appliedDiscountInr = useSkillPoints ? maxDiscountInr : 0;
+  const netPayable = Math.max(1, surgeInfo.finalPrice - appliedDiscountInr);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -95,9 +106,22 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
         address: finalAddress,
         problemDescription: problemDescription.trim(),
         paymentMethod,
+        redeemPoints: pointsToRedeem,
+        useSkillPoints,
         customerCoordinates: user?.location?.coordinates || [81.3414, 21.22636],
       });
-      toast.success('Booking Sent Successfully!');
+      if (pointsToRedeem > 0 && user && updateUser) {
+        updateUser({
+          ...user,
+          points: Math.max(0, availablePoints - pointsToRedeem),
+          totalPointsSavedInr: Number(user.totalPointsSavedInr || 0) + appliedDiscountInr,
+        });
+      }
+      toast.success(
+        appliedDiscountInr > 0
+          ? `Booking Sent! Saved ₹${appliedDiscountInr} with SkillPoints!`
+          : 'Booking Sent Successfully!'
+      );
       setProblemDescription('');
       onBooked?.(data.booking);
       onClose();
@@ -149,8 +173,13 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
                 <span className="text-xl font-bold text-indigo-700 dark:text-indigo-300">
                   {isRemote && billingMode === 'Per_Minute'
                     ? `₹${ratePerMin}/min`
-                    : `₹${surgeInfo.finalPrice}`}
+                    : `₹${netPayable}`}
                 </span>
+                {appliedDiscountInr > 0 && (
+                  <span className="block text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    Saved ₹{appliedDiscountInr} ({pointsToRedeem} pts)
+                  </span>
+                )}
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                   {isRemote
                     ? billingMode === 'Per_Minute'
@@ -306,6 +335,32 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
             )}
           </div>
 
+          {canRedeemPoints && (
+            <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/40 cursor-pointer">
+              <div className="flex items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  data-testid="redeem-points-checkbox"
+                  checked={useSkillPoints}
+                  onChange={(e) => setUseSkillPoints(e.target.checked)}
+                  className="w-4 h-4 accent-emerald-600 rounded"
+                />
+                <div>
+                  <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                    <Gift className="w-3.5 h-3.5" />
+                    Redeem SkillPoints ({availablePoints} available)
+                  </p>
+                  <p className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
+                    Use {maxDiscountInr * 10} pts for ₹{maxDiscountInr} instant discount (10 pts = ₹1)
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                -₹{maxDiscountInr}
+              </span>
+            </label>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
@@ -387,8 +442,8 @@ export default function BookingModal({ isOpen, onClose, provider, selectedServic
               {submitting
                 ? 'Submitting...'
                 : paymentMethod === 'Cash'
-                ? `Book with Cash (₹${surgeInfo.finalPrice})`
-                : `Pay ₹${surgeInfo.finalPrice} to Escrow`}
+                ? `Book with Cash (₹${netPayable})`
+                : `Pay ₹${netPayable} to Escrow`}
             </Button>
           </div>
         </form>

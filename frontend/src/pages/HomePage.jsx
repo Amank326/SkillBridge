@@ -22,6 +22,7 @@ import { motion } from 'framer-motion';
 import Navbar from '../components/organisms/Navbar';
 import ServerDownFallback from '../components/ServerDownFallback';
 import VoiceAssistantModal from '../components/organisms/VoiceAssistantModal';
+import TierBadge from '../components/atoms/TierBadge';
 import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import { useAuth } from '../context/AuthContext';
 import { getDashboardByRole } from '../components/ProtectedRoute';
@@ -340,6 +341,7 @@ export default function HomePage() {
                             {t('identityVerified')}
                           </span>
                         )}
+                        <TierBadge badge={provider.badge || 'Bronze'} compact />
                       </div>
 
                       <div className="flex items-start justify-between gap-3">

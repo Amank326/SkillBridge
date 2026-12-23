@@ -156,6 +156,26 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    points: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    xp: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    badge: {
+      type: String,
+      enum: ['Bronze', 'Silver', 'Gold', 'Platinum'],
+      default: 'Bronze',
+    },
+    totalPointsSavedInr: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     trustScore: {
       type: Number,
       default: 80,

@@ -13,6 +13,11 @@ const {
   generateDisputeAiSummary,
 } = require('../utils/fraudGuard');
 const {
+  BADGE_RANK,
+  calculatePointsRedemption,
+  awardCustomerPointsForBooking,
+} = require('../utils/rewards');
+const {
   ALLOWED_TIME_SLOTS,
   resolveSmartSearch,
   computeSlotsForHours,
@@ -176,6 +181,8 @@ const enrichAndRankProviders = async ({
         subscriptionTier: prov.subscriptionTier || 'Free',
         averageRating: avgRating,
         totalReviews: prov.totalReviews ?? 0,
+        xp: prov.xp ?? 0,
+        badge: prov.badge || 'Bronze',
         trustScore: prov.trustScore ?? 80,
         fraudFlagsCount: prov.fraudFlagsCount ?? 0,
         successScore,
@@ -245,6 +252,11 @@ const enrichAndRankProviders = async ({
       (b.isIdentityVerified ? 1 : 0) - (a.isIdentityVerified ? 1 : 0);
     if (verifiedDiff !== 0) return verifiedDiff;
 
+    // Gold/Silver tier providers automatically rank higher than Bronze
+    const badgeDiff =
+      (BADGE_RANK[b.badge || 'Bronze'] || 1) - (BADGE_RANK[a.badge || 'Bronze'] || 1);
+    if (badgeDiff !== 0) return badgeDiff;
+
     const proDiff =
       (b.subscriptionTier === 'Pro' ? 1 : 0) -
       (a.subscriptionTier === 'Pro' ? 1 : 0);
@@ -278,6 +290,8 @@ const createBooking = async (req, res) => {
       paymentMethod = 'Online',
       serviceType = 'Physical',
       billingMode = 'Fixed',
+      redeemPoints = 0,
+      useSkillPoints = false,
     } = req.body;
 
     if (!['Online', 'Cash'].includes(paymentMethod)) {
@@ -407,6 +421,23 @@ const createBooking = async (req, res) => {
     const initialTotalPrice =
       isRemote && resolvedBillingMode === 'Per_Minute' ? ratePerMinute : finalPrice;
 
+    const customerUser = await User.findById(req.user._id);
+    const requestedPoints = useSkillPoints
+      ? Number(customerUser?.points || 0)
+      : Number(redeemPoints || 0);
+    const { pointsRedeemed, discountInr } =
+      isRemote && resolvedBillingMode === 'Per_Minute'
+        ? { pointsRedeemed: 0, discountInr: 0 }
+        : calculatePointsRedemption(customerUser?.points || 0, initialTotalPrice, requestedPoints);
+    const netTotalPrice = Math.max(1, initialTotalPrice - discountInr);
+
+    if (pointsRedeemed > 0 && customerUser) {
+      customerUser.points = Math.max(0, Number(customerUser.points || 0) - pointsRedeemed);
+      customerUser.totalPointsSavedInr =
+        Number(customerUser.totalPointsSavedInr || 0) + discountInr;
+      await customerUser.save();
+    }
+
     const coords =
       Array.isArray(customerCoordinates) && customerCoordinates.length === 2
         ? customerCoordinates.map(Number)
@@ -430,7 +461,9 @@ const createBooking = async (req, res) => {
       customerCoordinates: coords,
       basePrice: isRemote && resolvedBillingMode === 'Per_Minute' ? ratePerMinute : basePrice,
       surgeMultiplier: isRemote ? 1 : surgeMultiplier,
-      totalPrice: initialTotalPrice,
+      pointsRedeemed,
+      pointsDiscountInr: discountInr,
+      totalPrice: netTotalPrice,
       status: 'Pending',
       paymentMethod,
       isPaid: false,
@@ -438,7 +471,9 @@ const createBooking = async (req, res) => {
       statusHistory: [
         {
           status: 'Pending',
-          note: `${isRemote ? `Remote Support (${resolvedBillingMode === 'Per_Minute' ? `₹${ratePerMinute}/min` : `₹${finalPrice} Fixed`})` : 'Physical Visit'} requested for ${parsed.bookingDateKey} (${timeSlot}) • Payment: ${paymentMethod}`,
+          note: `${isRemote ? `Remote Support (${resolvedBillingMode === 'Per_Minute' ? `₹${ratePerMinute}/min` : `₹${netTotalPrice} Fixed`})` : 'Physical Visit'} requested for ${parsed.bookingDateKey} (${timeSlot}) • Payment: ${paymentMethod}${
+            discountInr > 0 ? ` • Saved ₹${discountInr} with ${pointsRedeemed} SkillPoints` : ''
+          }`,
           changedBy: 'customer',
           timestamp: new Date(),
         },
@@ -496,10 +531,10 @@ const getMyBookings = async (req, res) => {
         : {};
 
     let query = Booking.find(filter)
-      .populate('customer', 'name email addressText location phone profileImage trustScore walletBalance')
+      .populate('customer', 'name email addressText location phone profileImage trustScore walletBalance points totalPointsSavedInr')
       .populate(
         'provider',
-        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews trustScore'
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews trustScore xp badge'
       )
       .sort({ createdAt: -1 });
 
@@ -626,6 +661,14 @@ const updateBookingStatus = async (req, res) => {
       } else if (booking.paymentStatus === 'Cash_Pending') {
         booking.paymentStatus = 'Pending';
       }
+      if (Number(booking.pointsRedeemed || 0) > 0) {
+        await User.findByIdAndUpdate(booking.customer, {
+          $inc: {
+            points: booking.pointsRedeemed,
+            totalPointsSavedInr: -Number(booking.pointsDiscountInr || 0),
+          },
+        });
+      }
     }
 
     booking.statusHistory.push({
@@ -743,11 +786,13 @@ const releaseEscrow = async (req, res) => {
     });
     await booking.save();
 
+    const pointsEarned = await awardCustomerPointsForBooking(booking, req.app.get('io'));
+
     const populatedBooking = await Booking.findById(booking._id)
-      .populate('customer', 'name email addressText location phone profileImage')
+      .populate('customer', 'name email addressText location phone profileImage points totalPointsSavedInr')
       .populate(
         'provider',
-        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews xp badge'
       );
 
     await sendNotification({
@@ -762,7 +807,10 @@ const releaseEscrow = async (req, res) => {
     });
 
     return res.status(200).json({
-      message: `₹${booking.totalPrice} released from Escrow to provider!`,
+      message: `₹${booking.totalPrice} released from Escrow to provider!${
+        pointsEarned > 0 ? ` Earned +${pointsEarned} SkillPoints!` : ''
+      }`,
+      pointsEarned,
       booking: serializeForRole(populatedBooking, 'customer'),
     });
   } catch (error) {
@@ -1035,11 +1083,13 @@ const markCashReceived = async (req, res) => {
     });
     await booking.save();
 
+    const pointsEarned = await awardCustomerPointsForBooking(booking, req.app.get('io'));
+
     const populatedBooking = await Booking.findById(booking._id)
-      .populate('customer', 'name email addressText location phone profileImage')
+      .populate('customer', 'name email addressText location phone profileImage points totalPointsSavedInr')
       .populate(
         'provider',
-        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews xp badge'
       );
 
     await sendNotification({
@@ -1055,6 +1105,7 @@ const markCashReceived = async (req, res) => {
 
     return res.status(200).json({
       message: 'Cash payment marked as Paid!',
+      pointsEarned,
       booking: serializeForRole(populatedBooking, 'provider'),
     });
   } catch (error) {
@@ -1383,11 +1434,13 @@ const completeRemoteConsultation = async (req, res) => {
     });
     await booking.save();
 
+    const pointsEarned = await awardCustomerPointsForBooking(booking, req.app.get('io'));
+
     const populatedBooking = await Booking.findById(booking._id)
-      .populate('customer', 'name email addressText location phone profileImage')
+      .populate('customer', 'name email addressText location phone profileImage points totalPointsSavedInr')
       .populate(
         'provider',
-        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews'
+        'name email addressText location phone profileImage isVerified isAvailable isIdentityVerified subscriptionTier averageRating totalReviews xp badge'
       );
 
     const recipientId = isProvider ? booking.customer : booking.provider;
@@ -1407,6 +1460,7 @@ const completeRemoteConsultation = async (req, res) => {
 
     return res.status(200).json({
       message: `Remote consultation completed (${billedMinutes} min • ₹${finalAmount}). Invoice ready!`,
+      pointsEarned,
       booking: serializeForRole(populatedBooking, req.user.role),
     });
   } catch (error) {

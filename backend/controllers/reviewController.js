@@ -1,6 +1,7 @@
 const Review = require('../models/Review');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
+const { awardProviderReviewXp } = require('../utils/rewards');
 
 /**
  * @desc    Add a review for a Completed booking and update provider's averageRating
@@ -58,16 +59,27 @@ const addReview = async (req, res) => {
     booking.isReviewed = true;
     await booking.save();
 
+    const xpOutcome = await awardProviderReviewXp({
+      providerId: booking.provider,
+      rating: numericRating,
+      io: req.app.get('io'),
+    });
+
     const updatedProvider = await User.findById(booking.provider).select(
-      'name averageRating totalReviews'
+      'name averageRating totalReviews xp badge subscriptionTier'
     );
 
     return res.status(201).json({
-      message: 'Thank you for your review!',
+      message: xpOutcome.promoted
+        ? `Thank you for your review! Provider promoted to ${xpOutcome.newBadge}!`
+        : 'Thank you for your review!',
       review,
+      xpAwarded: xpOutcome,
       providerRating: {
         averageRating: updatedProvider?.averageRating || numericRating,
         totalReviews: updatedProvider?.totalReviews || 1,
+        xp: updatedProvider?.xp ?? 0,
+        badge: updatedProvider?.badge || 'Bronze',
       },
     });
   } catch (error) {
