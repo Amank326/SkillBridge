@@ -250,4 +250,27 @@ const bookingSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+bookingSchema.pre('save', function (next) {
+  this.$locals.wasNewBooking = this.isNew;
+  next();
+});
+
+bookingSchema.post('save', function (doc) {
+  if (this.$locals.wasNewBooking) {
+    try {
+      const { recordBookingCreated } = require('../utils/observability');
+      const channel = doc.isIoTTriggered
+        ? 'iot'
+        : doc.isGroupDeal
+        ? 'group_deal'
+        : doc.serviceType === 'Remote Support'
+        ? 'remote'
+        : 'standard';
+      recordBookingCreated(doc.serviceCategory, channel);
+    } catch {
+      // Never block DB persistence on metrics
+    }
+  }
+});
+
 module.exports = mongoose.model('Booking', bookingSchema);

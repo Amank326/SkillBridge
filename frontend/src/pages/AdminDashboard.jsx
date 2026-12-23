@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Blocks,
   Award,
+  Activity,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -32,6 +33,7 @@ import DashboardLayout from '../components/organisms/DashboardLayout';
 import TransactionsSection from '../components/organisms/TransactionsSection';
 import ChatWindow from '../components/organisms/ChatWindow';
 import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
+import SystemHealthTelemetry from '../components/organisms/SystemHealthTelemetry';
 import ServerDownFallback from '../components/ServerDownFallback';
 import { STATUS_STYLES, ESCROW_STYLES } from '../constants/categories';
 import { isBackendUnavailableError } from '../utils/validators';
@@ -330,6 +332,7 @@ export default function AdminDashboard() {
 
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'telemetry', label: 'System Health & Telemetry', icon: Activity },
     { id: 'blockchain', label: 'Blockchain Ledger', icon: Blocks },
     {
       id: 'disputes',
@@ -351,6 +354,7 @@ export default function AdminDashboard() {
     { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
+  const showTelemetry = activeSection === 'all' || activeSection === 'telemetry';
   const showBlockchain = activeSection === 'all' || activeSection === 'blockchain';
   const showDisputeCenter = activeSection === 'all' || activeSection === 'disputes';
   const showAudit = activeSection === 'all' || activeSection === 'audit';
@@ -496,6 +500,9 @@ export default function AdminDashboard() {
           </div>
         ) : (
           <div className="space-y-8">
+            {/* Enterprise Observability: System Health & Live Telemetry */}
+            {showTelemetry && <SystemHealthTelemetry />}
+
             {/* Blockchain Trust & Cryptographic Integrity Panel */}
             {showBlockchain && (
               <section

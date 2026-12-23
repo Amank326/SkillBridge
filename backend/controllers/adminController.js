@@ -10,6 +10,19 @@ const {
   recalculateUserTrustScore,
 } = require('../utils/fraudGuard');
 const { mintDidForProvider } = require('../utils/blockchain');
+const { getTelemetrySnapshot } = require('../utils/observability');
+
+const getAdminTelemetry = async (req, res) => {
+  try {
+    const totalBookingsInDb = await Booking.countDocuments();
+    const telemetry = await getTelemetrySnapshot({ totalBookingsInDb });
+    return res.status(200).json(telemetry);
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || 'Failed to collect system telemetry',
+    });
+  }
+};
 
 const getAdminOverview = async (req, res) => {
   try {
@@ -552,6 +565,7 @@ const updateFraudAlertStatus = async (req, res) => {
 };
 
 module.exports = {
+  getAdminTelemetry,
   getAdminOverview,
   approveProvider,
   approveIdentity,

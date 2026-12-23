@@ -1,4 +1,5 @@
 import React from 'react';
+import * as Sentry from '@sentry/react';
 import { AlertOctagon, RefreshCw } from 'lucide-react';
 
 export default class ErrorBoundary extends React.Component {
@@ -12,6 +13,12 @@ export default class ErrorBoundary extends React.Component {
       hasError: true,
       errorMessage: error?.message || 'An unexpected error occurred.',
     };
+  }
+
+  componentDidCatch(error, errorInfo) {
+    if (import.meta.env.VITE_SENTRY_DSN) {
+      Sentry.captureException(error, { extra: errorInfo });
+    }
   }
 
   handleReload = () => {

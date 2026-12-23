@@ -2139,4 +2139,48 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     assert.equal(disableRes.status, 200);
     assert.equal(disableRes.data.twoFactorEnabled, false);
   });
+
+  it('22. Enterprise Observability: /healthz, /readyz probes, Prometheus /metrics, OpenTelemetry spans & Admin Telemetry API', async () => {
+    const rootUrl = baseUrl.replace(/\/api$/, '');
+
+    // 1. Liveness & Readiness Probes (both root & /api aliases) + OTel X-Trace-Id header
+    const healthzRes = await fetch(`${rootUrl}/healthz`);
+    assert.equal(healthzRes.status, 200);
+    assert.ok(healthzRes.headers.get('x-trace-id'));
+    const healthzJson = await healthzRes.json();
+    assert.equal(healthzJson.status, 'alive');
+    assert.equal(healthzJson.traceEngine, 'OpenTelemetry');
+
+    const readyzRes = await fetch(`${rootUrl}/readyz`);
+    assert.equal(readyzRes.status, 200);
+    const readyzJson = await readyzRes.json();
+    assert.equal(readyzJson.status, 'ready');
+    assert.equal(readyzJson.mongoConnected, true);
+    assert.ok(readyzJson.activeDbConnections >= 1);
+
+    // 2. Prometheus /metrics endpoint exposes all required custom metrics
+    const metricsRes = await fetch(`${rootUrl}/metrics`);
+    assert.equal(metricsRes.status, 200);
+    const metricsText = await metricsRes.text();
+    assert.match(metricsText, /http_request_duration_seconds/);
+    assert.match(metricsText, /active_db_connections/);
+    assert.match(metricsText, /total_bookings_created_counter/);
+    assert.match(metricsText, /socket_connected_clients/);
+
+    // 3. Admin-only /api/admin/telemetry rejects non-admin and returns full snapshot for admin
+    const custTelemetry = await api('/admin/telemetry', { token: customerToken });
+    assert.equal(custTelemetry.status, 403);
+
+    const adminTelemetry = await api('/admin/telemetry', { token: adminToken });
+    assert.equal(adminTelemetry.status, 200);
+    assert.equal(typeof adminTelemetry.data.latency?.avgMs, 'number');
+    assert.equal(typeof adminTelemetry.data.resources?.cpuUsagePercent, 'number');
+    assert.equal(typeof adminTelemetry.data.resources?.heapUsedMb, 'number');
+    assert.equal(typeof adminTelemetry.data.errors?.errorsPerMinute, 'number');
+    assert.equal(adminTelemetry.data.database?.status, 'Connected');
+    assert.ok(adminTelemetry.data.database?.activeConnections >= 1);
+    assert.ok(adminTelemetry.data.realtimeAndBusiness?.bookingsCreatedCounter >= 1);
+    assert.ok(Array.isArray(adminTelemetry.data.recentSpans));
+    assert.ok(adminTelemetry.data.recentSpans.length >= 1);
+  });
 });

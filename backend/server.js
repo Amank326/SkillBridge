@@ -27,10 +27,22 @@ const { runPredictiveReminders } = require('./utils/predictiveMaintenance');
 const { getNearbyProviders, getProviderProfile, optimizeProviderRoute } = require('./controllers/bookingController');
 const { protect } = require('./middleware/authMiddleware');
 const { roleCheck } = require('./middleware/roleCheck');
+const {
+  initBackendSentry,
+  attachSentryErrorHandler,
+  captureBackendException,
+  setSocketClientCount,
+  telemetryMiddleware,
+  livenessHandler,
+  readinessHandler,
+  prometheusMetricsHandler,
+} = require('./utils/observability');
 
 if (!process.env.VERCEL) {
   dotenv.config({ path: path.join(__dirname, '.env') });
 }
+
+initBackendSentry();
 
 const app = express();
 const server = http.createServer(app);
@@ -66,6 +78,7 @@ io.use((socket, next) => {
 });
 
 io.on('connection', (socket) => {
+  setSocketClientCount(io.of('/').sockets.size);
   if (socket.user?.id) {
     socket.join(`user:${socket.user.id}`);
   }
@@ -291,6 +304,7 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     // Socket.io removes disconnected sockets from rooms automatically
+    setSocketClientCount(io.of('/').sockets.size);
   });
 });
 
@@ -302,6 +316,15 @@ app.use(
   })
 );
 app.use(express.json({ limit: '5mb' }));
+app.use(telemetryMiddleware);
+
+// Enterprise Health Probes & Prometheus Metrics (Root + /api/* aliases)
+app.get('/healthz', livenessHandler);
+app.get('/api/healthz', livenessHandler);
+app.get('/readyz', readinessHandler);
+app.get('/api/readyz', readinessHandler);
+app.get('/metrics', prometheusMetricsHandler);
+app.get('/api/metrics', prometheusMetricsHandler);
 
 // Health Check Route (never blocks on DB so deployment health is always inspectable)
 app.get('/api/health', (req, res) => {
@@ -372,13 +395,18 @@ app.use((req, res) => {
   res.status(404).json({ message: `Route not found: ${req.originalUrl}` });
 });
 
+// Sentry Express Error Handler (captures unhandled API exceptions cleanly when SENTRY_DSN is set)
+attachSentryErrorHandler(app);
+
 // Global Error Handler
 app.use((err, req, res, next) => {
+  captureBackendException(err, { path: req.originalUrl, method: req.method, traceId: req.traceId });
   if (process.env.NODE_ENV !== 'production') {
     console.error(err.message);
   }
   res.status(err.statusCode || 500).json({
     message: err.message || 'Internal Server Error',
+    traceId: req.traceId,
   });
 });
 

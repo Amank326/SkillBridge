@@ -1,5 +1,6 @@
 const express = require('express');
 const {
+  getAdminTelemetry,
   getAdminOverview,
   approveProvider,
   approveIdentity,
@@ -17,6 +18,7 @@ const router = express.Router();
 
 router.use(protect, roleCheck('admin'));
 
+router.get('/telemetry', getAdminTelemetry);
 router.get('/overview', getAdminOverview);
 router.put('/approve-provider/:id', approveProvider);
 router.put('/approve-identity/:id', approveIdentity);
