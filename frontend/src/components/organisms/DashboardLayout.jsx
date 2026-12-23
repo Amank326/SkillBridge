@@ -11,6 +11,7 @@ import {
   Menu,
   X,
   Crown,
+  Blocks,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -135,6 +136,16 @@ export default function DashboardLayout({
             >
               <Home className="w-4 h-4 shrink-0" />
               <span>{t('publicHome')}</span>
+            </Link>
+
+            <Link
+              to="/transparency"
+              data-testid="sidebar-transparency-link"
+              onClick={() => setMobileNavOpen(false)}
+              className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition"
+            >
+              <Blocks className="w-4 h-4 shrink-0" />
+              <span>Trust Ledger</span>
             </Link>
           </nav>
 
