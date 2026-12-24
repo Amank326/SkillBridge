@@ -201,6 +201,19 @@ const bookingSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    agentNegotiated: {
+      type: Boolean,
+      default: false,
+    },
+    agentDiscountInr: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    agentPromoType: {
+      type: String,
+      default: '',
+    },
     isEmergency: {
       type: Boolean,
       default: false,

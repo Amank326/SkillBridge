@@ -30,6 +30,7 @@ import {
   FileCheck2,
   Video,
   Route,
+  Bot,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -47,6 +48,7 @@ import PointsCelebration from '../components/atoms/PointsCelebration';
 import SparePartsForecastWidget from '../components/organisms/SparePartsForecastWidget';
 import ProviderRouteMap from '../components/organisms/ProviderRouteMap';
 import ProviderMegaBookings from '../components/organisms/ProviderMegaBookings';
+import ProviderCopilotWidget from '../components/organisms/ProviderCopilotWidget';
 import ServerDownFallback from '../components/ServerDownFallback';
 import {
   PROVIDER_CATEGORY_OPTIONS,
@@ -494,6 +496,7 @@ export default function ProviderDashboard() {
 
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'copilot', label: 'AI Copilot', icon: Bot },
     { id: 'route-plan', label: 'Daily Route Plan', icon: Route },
     { id: 'requests', label: `${t('navRequests')} (${pendingRequests.length})`, icon: Clock },
     { id: 'profile', label: `${t('navServices')} (${myServices.length})`, icon: Settings },
@@ -501,6 +504,7 @@ export default function ProviderDashboard() {
     { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
+  const showCopilot = activeSection === 'all' || activeSection === 'copilot';
   const showRoutePlan = activeSection === 'all' || activeSection === 'route-plan';
   const showRequests = activeSection === 'all' || activeSection === 'requests';
   const showProfile = activeSection === 'all' || activeSection === 'profile';
@@ -557,6 +561,10 @@ export default function ProviderDashboard() {
 
         <PointsCelebration event={celebrationEvent} />
         <RewardLevelCard user={user} />
+
+        {showCopilot && !showTransactions && (
+          <ProviderCopilotWidget onPriceUpdated={loadProviderDashboard} />
+        )}
 
         {showRoutePlan && !showTransactions && (
           <ProviderRouteMap bookingsRefreshKey={bookings.length} />

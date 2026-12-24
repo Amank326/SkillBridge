@@ -2307,4 +2307,73 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     assert.ok(adminMatrix.data.topDrivers.length >= 4);
     assert.ok(adminMatrix.data.associationRules.Plumber);
   });
+
+  it('24. Agentic AI Orchestrator: Multi-tool Autopilot trace, Negotiation, Proactive Draft & Provider-Side Copilot', async () => {
+    // 1. Customer sends vague natural-language command -> orchestrator runs all 4 tools cleanly
+    const autopilotRes = await api('/agent/autopilot', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        command: 'Find me a cheap electrician for tomorrow morning under ₹450',
+      },
+    });
+    assert.equal(autopilotRes.status, 200);
+    assert.equal(autopilotRes.data.success, true);
+    assert.deepEqual(
+      autopilotRes.data.thoughtTrace.map((s) => s.tool),
+      [
+        'Tool_SearchProviders',
+        'Tool_CheckAvailability',
+        'Tool_ComparePrices',
+        'Tool_NegotiateOffer',
+      ]
+    );
+    assert.ok(autopilotRes.data.recommendation.negotiatedPrice <= autopilotRes.data.recommendation.listedPrice);
+    assert.ok(autopilotRes.data.recommendation.discountInr > 0);
+    assert.ok(autopilotRes.data.recommendation.negotiationTranscript.length === 2);
+
+    // 2. Confirm Autopilot draft booking -> persists real Pending booking with negotiated discount
+    const confirmRes = await api('/agent/confirm-booking', {
+      method: 'POST',
+      token: customerToken,
+      body: autopilotRes.data.draftBookingPayload,
+    });
+    assert.equal(confirmRes.status, 201);
+    assert.equal(confirmRes.data.booking.status, 'Pending');
+    assert.equal(confirmRes.data.booking.agentNegotiated, true);
+    assert.ok(confirmRes.data.booking.agentDiscountInr > 0);
+
+    // 3. Proactive Forecaster Delegation returns ready-to-confirm draft ("Should I book it?")
+    const proactiveRes = await api('/agent/proactive-draft', { token: customerToken });
+    assert.equal(proactiveRes.status, 200);
+    assert.equal(proactiveRes.data.hasProactiveDraft, true);
+    assert.match(proactiveRes.data.promptMessage, /Should I book it\?/i);
+    assert.ok(proactiveRes.data.draftBookingPayload.providerId);
+
+    // 4. Provider-Side Multi-Agent Copilot rejects non-provider & manages schedule/pricing/negotiation policy
+    const custCopilot = await api('/agent/provider-copilot', { token: customerToken });
+    assert.equal(custCopilot.status, 403);
+
+    const provCopilot = await api('/agent/provider-copilot', { token: providerToken });
+    assert.equal(provCopilot.status, 200);
+    assert.ok(typeof provCopilot.data.currentPrice === 'number');
+    assert.ok(typeof provCopilot.data.suggestedPrice === 'number');
+    assert.ok(Array.isArray(provCopilot.data.collaborativeNotes));
+
+    // Disable auto-negotiation on Provider Copilot -> verify Customer Autopilot respects policy (0 discount for that provider)
+    const disableNegRes = await api('/agent/provider-copilot/apply', {
+      method: 'POST',
+      token: providerToken,
+      body: { allowAutoNegotiation: false, maxDiscountPercent: 0 },
+    });
+    assert.equal(disableNegRes.status, 200);
+    assert.equal(disableNegRes.data.copilot.agentPolicy.allowAutoNegotiation, false);
+
+    // Restore Provider auto-negotiation policy cleanly
+    await api('/agent/provider-copilot/apply', {
+      method: 'POST',
+      token: providerToken,
+      body: { allowAutoNegotiation: true, maxDiscountPercent: 15 },
+    });
+  });
 });

@@ -261,6 +261,10 @@ const userSchema = new mongoose.Schema(
       sentAt: { type: Date, default: null },
       expiresAt: { type: Date, default: null },
     },
+    agentPolicy: {
+      allowAutoNegotiation: { type: Boolean, default: true },
+      maxDiscountPercent: { type: Number, default: 15, min: 0, max: 25 },
+    },
   },
   { timestamps: true }
 );

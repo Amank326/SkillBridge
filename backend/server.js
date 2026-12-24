@@ -21,6 +21,7 @@ const groupDealRoutes = require('./routes/groupDealRoutes');
 const iotRoutes = require('./routes/iotRoutes');
 const blockchainRoutes = require('./routes/blockchainRoutes');
 const recommendationRoutes = require('./routes/recommendationRoutes');
+const agentRoutes = require('./routes/agentRoutes');
 const Message = require('./models/Message');
 const { authorizeBookingChat } = require('./controllers/chatController');
 const { scanChatMessageForBypass, startFraudGuardWorker } = require('./utils/fraudGuard');
@@ -377,6 +378,7 @@ app.use('/api/group-deals', groupDealRoutes);
 app.use('/api/iot', iotRoutes);
 app.use('/api/blockchain', blockchainRoutes);
 app.use('/api/recommendations', recommendationRoutes);
+app.use('/api/agent', agentRoutes);
 
 // Serve built React frontend static files in production (or whenever dist/ exists)
 const frontendDistPath = path.resolve(__dirname, '..', 'frontend', 'dist');

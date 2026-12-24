@@ -32,6 +32,7 @@ import {
   Activity,
   Users,
   Cpu,
+  Bot,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -59,6 +60,7 @@ import CommunityDealsSection from '../components/organisms/CommunityDealsSection
 import CommunityDealModal from '../components/organisms/CommunityDealModal';
 import SmartHomeSection from '../components/organisms/SmartHomeSection';
 import SmartSuggestionsSection from '../components/organisms/SmartSuggestionsSection';
+import AutopilotWidget from '../components/organisms/AutopilotWidget';
 import ServerDownFallback from '../components/ServerDownFallback';
 import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import {
@@ -402,6 +404,7 @@ export default function CustomerDashboard() {
 
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'autopilot', label: 'SkillBridge Autopilot', icon: Bot },
     { id: 'smart-suggestions', label: 'Smart Suggestions', icon: Sparkles },
     { id: 'smart-home', label: 'My Smart Home', icon: Cpu },
     { id: 'community', label: 'Colony Deals', icon: Users },
@@ -412,6 +415,7 @@ export default function CustomerDashboard() {
     { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
+  const showAutopilot = activeSection === 'all' || activeSection === 'autopilot';
   const showSmartSuggestions =
     activeSection === 'all' || activeSection === 'smart-suggestions';
   const showSmartHome = activeSection === 'all' || activeSection === 'smart-home';
@@ -510,6 +514,15 @@ export default function CustomerDashboard() {
 
         <PointsCelebration event={celebrationEvent} />
         <RewardLevelCard user={user} />
+
+        {/* Agentic AI Orchestrator: SkillBridge Autopilot */}
+        {showAutopilot && !showTransactions && (
+          <AutopilotWidget
+            onBooked={() => {
+              fetchMyBookings();
+            }}
+          />
+        )}
 
         {/* AI/ML Recommendation Engine: Personalized Smart Suggestions & Redis 24h Trends */}
         {showSmartSuggestions && !showTransactions && (
