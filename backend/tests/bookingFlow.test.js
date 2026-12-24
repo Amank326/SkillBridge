@@ -2347,6 +2347,8 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     const proactiveRes = await api('/agent/proactive-draft', { token: customerToken });
     assert.equal(proactiveRes.status, 200);
     assert.equal(proactiveRes.data.hasProactiveDraft, true);
+    assert.doesNotMatch(proactiveRes.data.promptMessage, /undefined/i);
+    assert.match(proactiveRes.data.promptMessage, /Health:\s*\d+%/i);
     assert.match(proactiveRes.data.promptMessage, /Should I book it\?/i);
     assert.ok(proactiveRes.data.draftBookingPayload.providerId);
 

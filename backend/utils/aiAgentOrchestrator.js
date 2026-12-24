@@ -536,8 +536,9 @@ const orchestrateCustomerCommand = async ({ user, command, overrides = {} }) => 
 const buildProactiveForecasterDraft = async ({ user }) => {
   const report = await computeHomeHealthForCustomer(user._id);
   const appliances = report.appliances || [];
+  const getHealthVal = (item) => Number(item?.healthPercent ?? item?.healthScore ?? 100);
   const urgentAppliance =
-    [...appliances].sort((a, b) => a.healthScore - b.healthScore)[0] || null;
+    [...appliances].sort((a, b) => getHealthVal(a) - getHealthVal(b))[0] || null;
 
   if (!urgentAppliance) {
     return {
@@ -547,6 +548,7 @@ const buildProactiveForecasterDraft = async ({ user }) => {
     };
   }
 
+  const resolvedHealth = Math.round(getHealthVal(urgentAppliance));
   const command = `Find a top-rated affordable ${urgentAppliance.category} for tomorrow morning`;
   const orchestratorResult = await orchestrateCustomerCommand({
     user,
@@ -558,12 +560,12 @@ const buildProactiveForecasterDraft = async ({ user }) => {
     return {
       hasProactiveDraft: false,
       appliance: urgentAppliance,
-      promptMessage: `Your ${urgentAppliance.label} health is at ${urgentAppliance.healthScore}%.`,
+      promptMessage: `Your ${urgentAppliance.label} health is at ${resolvedHealth}%.`,
     };
   }
 
   const rec = orchestratorResult.recommendation;
-  const promptMessage = `I noticed your ${urgentAppliance.label} needs service (Health: ${urgentAppliance.healthScore}%). I've found a top-rated pro (${rec.providerName}) for ₹${rec.negotiatedPrice} at ${rec.timeSlot} tomorrow. Should I book it?`;
+  const promptMessage = `I noticed your ${urgentAppliance.label} needs service (Health: ${resolvedHealth}%). I've found a top-rated pro (${rec.providerName}) for ₹${rec.negotiatedPrice} at ${rec.timeSlot} tomorrow. Should I book it?`;
 
   return {
     hasProactiveDraft: true,
@@ -573,7 +575,7 @@ const buildProactiveForecasterDraft = async ({ user }) => {
     recommendation: rec,
     draftBookingPayload: {
       ...orchestratorResult.draftBookingPayload,
-      problemDescription: `[Proactive AI Agent] Preventive service for ${urgentAppliance.label} (${urgentAppliance.componentName}, Health: ${urgentAppliance.healthScore}%).`,
+      problemDescription: `[Proactive AI Agent] Preventive service for ${urgentAppliance.label} (${urgentAppliance.componentName}, Health: ${resolvedHealth}%).`,
       isEarlyBird: true,
     },
   };
