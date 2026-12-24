@@ -20,10 +20,12 @@ const aiRoutes = require('./routes/aiRoutes');
 const groupDealRoutes = require('./routes/groupDealRoutes');
 const iotRoutes = require('./routes/iotRoutes');
 const blockchainRoutes = require('./routes/blockchainRoutes');
+const recommendationRoutes = require('./routes/recommendationRoutes');
 const Message = require('./models/Message');
 const { authorizeBookingChat } = require('./controllers/chatController');
 const { scanChatMessageForBypass, startFraudGuardWorker } = require('./utils/fraudGuard');
 const { runPredictiveReminders } = require('./utils/predictiveMaintenance');
+const { runDormantUserRecovery } = require('./utils/recommendations');
 const { getNearbyProviders, getProviderProfile, optimizeProviderRoute } = require('./controllers/bookingController');
 const { protect } = require('./middleware/authMiddleware');
 const { roleCheck } = require('./middleware/roleCheck');
@@ -374,6 +376,7 @@ app.use('/api/ai', aiRoutes);
 app.use('/api/group-deals', groupDealRoutes);
 app.use('/api/iot', iotRoutes);
 app.use('/api/blockchain', blockchainRoutes);
+app.use('/api/recommendations', recommendationRoutes);
 
 // Serve built React frontend static files in production (or whenever dist/ exists)
 const frontendDistPath = path.resolve(__dirname, '..', 'frontend', 'dist');
@@ -430,6 +433,7 @@ const startServer = async () => {
       startFraudGuardWorker({ io, intervalMs: 120000 });
       const reminderTimer = setInterval(() => {
         runPredictiveReminders({ io }).catch(() => {});
+        runDormantUserRecovery({ io }).catch(() => {});
       }, 6 * 60 * 60 * 1000);
       if (typeof reminderTimer.unref === 'function') reminderTimer.unref();
     }

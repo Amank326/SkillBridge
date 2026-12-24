@@ -254,6 +254,13 @@ const userSchema = new mongoose.Schema(
       default: '',
       select: false,
     },
+    reengagementPromo: {
+      active: { type: Boolean, default: false },
+      discountPercent: { type: Number, default: 15 },
+      targetCategory: { type: String, default: '' },
+      sentAt: { type: Date, default: null },
+      expiresAt: { type: Date, default: null },
+    },
   },
   { timestamps: true }
 );

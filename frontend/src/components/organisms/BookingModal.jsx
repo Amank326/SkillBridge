@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Calendar, Clock, MapPin, FileText, ShieldCheck, Zap, Banknote, CreditCard, Video, Home, Gift } from 'lucide-react';
+import { X, Calendar, Clock, MapPin, FileText, ShieldCheck, Zap, Banknote, CreditCard, Video, Home, Gift, Plus, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/axios';
 import Button from '../atoms/Button';
@@ -39,6 +39,8 @@ export default function BookingModal({
   const [serviceType, setServiceType] = useState('Physical');
   const [billingMode, setBillingMode] = useState('Fixed');
   const [useSkillPoints, setUseSkillPoints] = useState(false);
+  const [availableAddOns, setAvailableAddOns] = useState([]);
+  const [selectedAddOnIds, setSelectedAddOnIds] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -52,7 +54,19 @@ export default function BookingModal({
     } else {
       setServiceType('Physical');
     }
-  }, [provider?._id, selectedService?._id]);
+    setSelectedAddOnIds([]);
+    if (!isOpen || !cat) return;
+    api
+      .get(`/recommendations/addons/${encodeURIComponent(cat)}`)
+      .then(({ data }) => {
+        setAvailableAddOns(data.addOns || []);
+      })
+      .catch(() => {
+        setAvailableAddOns([
+          { id: 'addon_fan_cleaning', title: '15-min Fan Cleaning', price: 99, durationMinutes: 15 },
+        ]);
+      });
+  }, [isOpen, provider?._id, selectedService?._id]);
 
   if (!isOpen || !provider) return null;
 
@@ -76,15 +90,37 @@ export default function BookingModal({
       : 0;
   const afterEarlyBirdPrice = Math.max(1, surgeInfo.finalPrice - earlyBirdDiscountInr);
 
+  const selectedAddOns = availableAddOns.filter((a) => selectedAddOnIds.includes(a.id));
+  const addOnsTotalInr =
+    isRemote && billingMode === 'Per_Minute'
+      ? 0
+      : selectedAddOns.reduce((sum, a) => sum + Number(a.price || 0), 0);
+
+  const reengagementPromo = user?.reengagementPromo;
+  const isReengagementApplicable =
+    Boolean(reengagementPromo?.active) &&
+    (!reengagementPromo.expiresAt || new Date(reengagementPromo.expiresAt).getTime() > Date.now()) &&
+    (!reengagementPromo.targetCategory ||
+      reengagementPromo.targetCategory.toLowerCase() === String(activeCategory || '').toLowerCase()) &&
+    !(isRemote && billingMode === 'Per_Minute');
+  const reengagementDiscountInr = isReengagementApplicable
+    ? Math.max(1, Math.round(afterEarlyBirdPrice * (Number(reengagementPromo.discountPercent || 15) / 100)))
+    : 0;
+
+  const subtotalWithAddOns = Math.max(
+    1,
+    afterEarlyBirdPrice - reengagementDiscountInr + addOnsTotalInr
+  );
+
   const availablePoints = Math.max(0, Math.floor(Number(user?.points ?? 0)));
   const canRedeemPoints =
     availablePoints >= 10 && !(isRemote && billingMode === 'Per_Minute');
   const maxDiscountInr = canRedeemPoints
-    ? Math.min(Math.floor(availablePoints / 10), Math.max(0, Math.floor(afterEarlyBirdPrice) - 1))
+    ? Math.min(Math.floor(availablePoints / 10), Math.max(0, Math.floor(subtotalWithAddOns) - 1))
     : 0;
   const pointsToRedeem = useSkillPoints ? maxDiscountInr * 10 : 0;
   const appliedDiscountInr = useSkillPoints ? maxDiscountInr : 0;
-  const netPayable = Math.max(1, afterEarlyBirdPrice - appliedDiscountInr);
+  const netPayable = Math.max(1, subtotalWithAddOns - appliedDiscountInr);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -122,6 +158,7 @@ export default function BookingModal({
         redeemPoints: pointsToRedeem,
         useSkillPoints,
         isEarlyBird: Boolean(isEarlyBirdEligible),
+        addOns: selectedAddOnIds,
         customerCoordinates: user?.location?.coordinates || [81.3414, 21.22636],
       });
       if (pointsToRedeem > 0 && user && updateUser) {
@@ -356,6 +393,69 @@ export default function BookingModal({
               </p>
             )}
           </div>
+
+          {/* Frequently Booked Together (Smart Cross-Sell Quick Add-ons) */}
+          {availableAddOns.length > 0 && !(isRemote && billingMode === 'Per_Minute') && (
+            <div
+              data-testid="frequently-booked-together"
+              className="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/50 dark:bg-indigo-950/30 p-3.5 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-indigo-800 dark:text-indigo-300 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Frequently Booked Together (Quick Add-ons)
+                </p>
+                {addOnsTotalInr > 0 && (
+                  <span className="text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
+                    +₹{addOnsTotalInr}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                {availableAddOns.map((addon) => {
+                  const checked = selectedAddOnIds.includes(addon.id);
+                  return (
+                    <label
+                      key={addon.id}
+                      data-testid="checkout-addon-item"
+                      className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border cursor-pointer transition text-xs ${
+                        checked
+                          ? 'bg-white dark:bg-slate-900 border-indigo-500 text-indigo-900 dark:text-indigo-200 font-semibold'
+                          : 'bg-white/70 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedAddOnIds((prev) =>
+                              prev.includes(addon.id)
+                                ? prev.filter((id) => id !== addon.id)
+                                : [...prev, addon.id]
+                            )
+                          }
+                          className="accent-indigo-600 rounded"
+                        />
+                        <Plus className="w-3 h-3 text-indigo-500 shrink-0" />
+                        <span>Add {addon.title}</span>
+                      </span>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                        +₹{addon.price}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {reengagementDiscountInr > 0 && (
+            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center justify-between">
+              <span>Welcome Back 15% Dormant Offer Applied</span>
+              <span>-₹{reengagementDiscountInr}</span>
+            </div>
+          )}
 
           {canRedeemPoints && (
             <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/40 cursor-pointer">

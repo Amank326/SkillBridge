@@ -29,6 +29,8 @@ const {
   matchesTimeWindow,
 } = require('../utils/smartSearch');
 const { evaluateAndExecuteEscrowContract } = require('../utils/blockchain');
+const { validateSelectedAddOns } = require('../utils/recommendations');
+const { extractAreaKey, trackAreaBookingTrend } = require('../utils/redisClient');
 
 /**
  * Parses a YYYY-MM-DD (or ISO) date string and timeSlot into a Date object and normalized key.
@@ -300,6 +302,8 @@ const createBooking = async (req, res) => {
       useSkillPoints = false,
       isEarlyBird = false,
       isEmergency = false,
+      addOns = [],
+      pincode = '',
     } = req.body;
 
     if (!['Online', 'Cash'].includes(paymentMethod)) {
@@ -436,21 +440,51 @@ const createBooking = async (req, res) => {
     const afterEarlyBirdPrice = Math.max(1, initialTotalPrice - earlyBirdDiscountInr);
 
     const customerUser = await User.findById(req.user._id);
+    const { addOns: validatedAddOns, addOnsTotalInr } =
+      isRemote && resolvedBillingMode === 'Per_Minute'
+        ? { addOns: [], addOnsTotalInr: 0 }
+        : validateSelectedAddOns(serviceCategory, addOns);
+
+    let reengagementDiscountInr = 0;
+    const activePromo = customerUser?.reengagementPromo;
+    if (
+      activePromo?.active &&
+      (!activePromo.expiresAt || new Date(activePromo.expiresAt).getTime() > Date.now()) &&
+      (!activePromo.targetCategory ||
+        activePromo.targetCategory.toLowerCase() === serviceCategory.toLowerCase()) &&
+      !(isRemote && resolvedBillingMode === 'Per_Minute')
+    ) {
+      reengagementDiscountInr = Math.max(
+        1,
+        Math.round(afterEarlyBirdPrice * (Number(activePromo.discountPercent || 15) / 100))
+      );
+      customerUser.reengagementPromo.active = false;
+    }
+
+    const subtotalWithAddOns = Math.max(
+      1,
+      afterEarlyBirdPrice - reengagementDiscountInr + addOnsTotalInr
+    );
+
     const requestedPoints = useSkillPoints
       ? Number(customerUser?.points || 0)
       : Number(redeemPoints || 0);
     const { pointsRedeemed, discountInr } =
       isRemote && resolvedBillingMode === 'Per_Minute'
         ? { pointsRedeemed: 0, discountInr: 0 }
-        : calculatePointsRedemption(customerUser?.points || 0, afterEarlyBirdPrice, requestedPoints);
-    const netTotalPrice = Math.max(1, afterEarlyBirdPrice - discountInr);
+        : calculatePointsRedemption(customerUser?.points || 0, subtotalWithAddOns, requestedPoints);
+    const netTotalPrice = Math.max(1, subtotalWithAddOns - discountInr);
 
-    if (pointsRedeemed > 0 && customerUser) {
-      customerUser.points = Math.max(0, Number(customerUser.points || 0) - pointsRedeemed);
-      customerUser.totalPointsSavedInr =
-        Number(customerUser.totalPointsSavedInr || 0) + discountInr;
+    if ((pointsRedeemed > 0 || reengagementDiscountInr > 0) && customerUser) {
+      if (pointsRedeemed > 0) {
+        customerUser.points = Math.max(0, Number(customerUser.points || 0) - pointsRedeemed);
+        customerUser.totalPointsSavedInr =
+          Number(customerUser.totalPointsSavedInr || 0) + discountInr;
+      }
       await customerUser.save();
     }
+
+    const resolvedPincode = extractAreaKey(resolvedAddress, pincode);
 
     const coords =
       Array.isArray(customerCoordinates) && customerCoordinates.length === 2
@@ -471,6 +505,7 @@ const createBooking = async (req, res) => {
       bookingDateKey: parsed.bookingDateKey,
       timeSlot,
       address: resolvedAddress,
+      pincode: resolvedPincode,
       problemDescription: problemDescription.trim(),
       customerCoordinates: coords,
       basePrice: isRemote && resolvedBillingMode === 'Per_Minute' ? ratePerMinute : basePrice,
@@ -483,7 +518,15 @@ const createBooking = async (req, res) => {
       pointsRedeemed,
       pointsDiscountInr: discountInr,
       earlyBirdDiscountInr,
-      promoTag: earlyBirdDiscountInr > 0 ? 'Early Bird 10%' : '',
+      reengagementDiscountInr,
+      addOns: validatedAddOns,
+      addOnsTotalInr,
+      promoTag:
+        reengagementDiscountInr > 0
+          ? 'Welcome Back 15%'
+          : earlyBirdDiscountInr > 0
+          ? 'Early Bird 10%'
+          : '',
       totalPrice: netTotalPrice,
       status: 'Pending',
       paymentMethod,
@@ -499,6 +542,12 @@ const createBooking = async (req, res) => {
           timestamp: new Date(),
         },
       ],
+    });
+
+    await trackAreaBookingTrend({
+      address: resolvedAddress,
+      pincode: resolvedPincode,
+      category: serviceCategory,
     });
 
     const populatedBooking = await Booking.findById(booking._id)

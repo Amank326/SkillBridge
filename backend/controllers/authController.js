@@ -55,6 +55,7 @@ const formatUserResponse = (user) => ({
   hasPushSubscription: Boolean(user.pushSubscription?.endpoint),
   twoFactorEnabled: Boolean(user.twoFactorEnabled),
   passkeysCount: Array.isArray(user.passkeys) ? user.passkeys.length : 0,
+  reengagementPromo: user.reengagementPromo || null,
 });
 
 /**

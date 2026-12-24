@@ -58,6 +58,7 @@ import HomeHealthWidget from '../components/organisms/HomeHealthWidget';
 import CommunityDealsSection from '../components/organisms/CommunityDealsSection';
 import CommunityDealModal from '../components/organisms/CommunityDealModal';
 import SmartHomeSection from '../components/organisms/SmartHomeSection';
+import SmartSuggestionsSection from '../components/organisms/SmartSuggestionsSection';
 import ServerDownFallback from '../components/ServerDownFallback';
 import { speakVoiceFeedback } from '../utils/voiceSpeech';
 import {
@@ -401,6 +402,7 @@ export default function CustomerDashboard() {
 
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'smart-suggestions', label: 'Smart Suggestions', icon: Sparkles },
     { id: 'smart-home', label: 'My Smart Home', icon: Cpu },
     { id: 'community', label: 'Colony Deals', icon: Users },
     { id: 'home-health', label: 'My Home Health', icon: Activity },
@@ -410,6 +412,8 @@ export default function CustomerDashboard() {
     { id: 'transactions', label: t('navTransactions'), icon: Wallet },
   ];
 
+  const showSmartSuggestions =
+    activeSection === 'all' || activeSection === 'smart-suggestions';
   const showSmartHome = activeSection === 'all' || activeSection === 'smart-home';
   const showCommunity = activeSection === 'all' || activeSection === 'community';
   const showHomeHealth = activeSection === 'all' || activeSection === 'home-health';
@@ -506,6 +510,20 @@ export default function CustomerDashboard() {
 
         <PointsCelebration event={celebrationEvent} />
         <RewardLevelCard user={user} />
+
+        {/* AI/ML Recommendation Engine: Personalized Smart Suggestions & Redis 24h Trends */}
+        {showSmartSuggestions && !showTransactions && (
+          <SmartSuggestionsSection
+            refreshTrigger={bookings.length}
+            onSelectCategory={(cat) => {
+              setSelectedCategory(cat);
+              setActiveSection('find');
+            }}
+            onSelectProvider={(matched) =>
+              setBookingTarget(providers.find((p) => p._id === matched._id) || matched)
+            }
+          />
+        )}
 
         {/* IoT Smart Home Integration: My Smart Home + Chart.js Usage vs Health */}
         {showSmartHome && !showTransactions && (

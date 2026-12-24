@@ -173,6 +173,34 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    pincode: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true,
+    },
+    addOns: {
+      type: [
+        {
+          id: { type: String, required: true },
+          title: { type: String, required: true },
+          price: { type: Number, required: true },
+          durationMinutes: { type: Number, default: 15 },
+          targetCategory: { type: String, default: '' },
+        },
+      ],
+      default: [],
+    },
+    addOnsTotalInr: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    reengagementDiscountInr: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     isEmergency: {
       type: Boolean,
       default: false,

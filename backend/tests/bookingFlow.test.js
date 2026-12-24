@@ -2183,4 +2183,128 @@ describe('SkillBridge End-to-End Booking Flow Rules', () => {
     assert.ok(Array.isArray(adminTelemetry.data.recentSpans));
     assert.ok(adminTelemetry.data.recentSpans.length >= 1);
   });
+
+  it('23. AI/ML Recommendation Engine: Association Rules, Redis 24h Pincode Trends, Checkout Add-ons, Dormant 30-Day Recovery & Correlation Matrix', async () => {
+    // 1. Checkout Add-ons endpoint returns quick secondary add-ons
+    const addonsRes = await api('/recommendations/addons/Electrician');
+    assert.equal(addonsRes.status, 200);
+    assert.ok(addonsRes.data.addOns.some((a) => a.id === 'addon_fan_cleaning' && a.price === 99));
+
+    // 2. Customer books Electrician with "15-min Fan Cleaning" (+₹99) in pincode 490006
+    const futureDate = new Date(Date.now() + 22 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const addonBookRes = await api('/bookings/book', {
+      method: 'POST',
+      token: customerToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: futureDate,
+        timeSlot: '09:00 AM - 11:00 AM',
+        address: 'Sector 6, Bhilai, 490006',
+        problemDescription: 'MCB panel check with add-on fan clean',
+        paymentMethod: 'Cash',
+        addOns: ['addon_fan_cleaning'],
+      },
+    });
+    assert.equal(addonBookRes.status, 201);
+    assert.equal(addonBookRes.data.booking.addOnsTotalInr, 99);
+    assert.equal(addonBookRes.data.booking.addOns.length, 1);
+    assert.equal(addonBookRes.data.booking.pincode, '490006');
+    assert.equal(
+      addonBookRes.data.booking.totalPrice,
+      addonBookRes.data.booking.basePrice * addonBookRes.data.booking.surgeMultiplier + 99
+    );
+
+    // 3. Personalized Feed returns Association Rules based on Electrician -> Appliance Repair / Home Automation + 24h Area Trends
+    const feedRes = await api('/recommendations/for-you?pincode=490006', { token: customerToken });
+    assert.equal(feedRes.status, 200);
+    assert.equal(feedRes.data.hasPriorHistory, true);
+    assert.ok(
+      feedRes.data.suggestions.some((s) =>
+        ['Appliance Repair', 'Home Automation'].includes(s.category)
+      )
+    );
+    assert.equal(feedRes.data.trendingInArea.areaKey, '490006');
+    assert.ok(
+      feedRes.data.trendingInArea.items.some((item) => item.category === 'Electrician')
+    );
+
+    // 4. Dormant 30-Day Re-engagement Recovery -> 15% Notification & Auto-Discount
+    const dormantSignup = await api('/auth/signup', {
+      method: 'POST',
+      body: {
+        name: 'Dormant Returning User',
+        email: 'dormant.user@skillbridge.com',
+        password: 'password123',
+        role: 'customer',
+        addressText: 'Sector 9, Bhilai, 490009',
+      },
+    });
+    assert.equal(dormantSignup.status, 201);
+    const dormantToken = dormantSignup.data.token;
+    const dormantUserId = dormantSignup.data.user.id || dormantSignup.data.user._id;
+
+    // Seed an old booking 35 days in the past
+    const thirtyFiveDaysAgo = new Date(Date.now() - 35 * 86400000);
+    await Booking.create({
+      customer: dormantUserId,
+      provider: providerId,
+      serviceCategory: 'Electrician',
+      status: 'Completed',
+      date: thirtyFiveDaysAgo,
+      bookingDateKey: thirtyFiveDaysAgo.toISOString().slice(0, 10),
+      timeSlot: '09:00 AM - 11:00 AM',
+      address: 'Sector 9, Bhilai, 490009',
+      problemDescription: 'Historical ceiling fan motor check',
+      totalPrice: 399,
+      createdAt: thirtyFiveDaysAgo,
+      updatedAt: thirtyFiveDaysAgo,
+    });
+
+    const recoveryRes = await api('/recommendations/dormant-recovery', {
+      method: 'POST',
+      token: adminToken,
+      body: { dormantDays: 30 },
+    });
+    assert.equal(recoveryRes.status, 200);
+    assert.ok(
+      recoveryRes.data.recoveredUsers.some((u) => u.userId.toString() === dormantUserId.toString())
+    );
+
+    const promoNotif = await Notification.findOne({
+      user: dormantUserId,
+      type: 'reengagement',
+    });
+    assert.ok(promoNotif);
+    assert.match(promoNotif.message, /15% discount on Electrician/i);
+
+    // Dormant user books Electrician -> automatic 15% discount applied
+    const recoverDate = new Date(Date.now() + 24 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const discountedBooking = await api('/bookings/book', {
+      method: 'POST',
+      token: dormantToken,
+      body: {
+        providerId,
+        serviceCategory: 'Electrician',
+        date: recoverDate,
+        timeSlot: '11:00 AM - 01:00 PM',
+        address: 'Sector 9, Bhilai, 490009',
+        problemDescription: 'Claiming my 15% welcome back offer',
+        paymentMethod: 'Cash',
+      },
+    });
+    assert.equal(discountedBooking.status, 201);
+    assert.ok(discountedBooking.data.booking.reengagementDiscountInr > 0);
+    assert.equal(discountedBooking.data.booking.promoTag, 'Welcome Back 15%');
+
+    // 5. Admin Service Correlation Matrix rejects non-admin & returns Chart.js drivers for Admin
+    const custMatrix = await api('/recommendations/correlation-matrix', { token: customerToken });
+    assert.equal(custMatrix.status, 403);
+
+    const adminMatrix = await api('/recommendations/correlation-matrix', { token: adminToken });
+    assert.equal(adminMatrix.status, 200);
+    assert.ok(Array.isArray(adminMatrix.data.topDrivers));
+    assert.ok(adminMatrix.data.topDrivers.length >= 4);
+    assert.ok(adminMatrix.data.associationRules.Plumber);
+  });
 });

@@ -34,6 +34,7 @@ import TransactionsSection from '../components/organisms/TransactionsSection';
 import ChatWindow from '../components/organisms/ChatWindow';
 import TrustScoreBadge from '../components/atoms/TrustScoreBadge';
 import SystemHealthTelemetry from '../components/organisms/SystemHealthTelemetry';
+import ServiceCorrelationMatrix from '../components/organisms/ServiceCorrelationMatrix';
 import ServerDownFallback from '../components/ServerDownFallback';
 import { STATUS_STYLES, ESCROW_STYLES } from '../constants/categories';
 import { isBackendUnavailableError } from '../utils/validators';
@@ -333,6 +334,7 @@ export default function AdminDashboard() {
   const navItems = [
     { id: 'all', label: t('navOverview'), icon: LayoutDashboard },
     { id: 'telemetry', label: 'System Health & Telemetry', icon: Activity },
+    { id: 'ai-correlations', label: 'Service Correlations', icon: Sparkles },
     { id: 'blockchain', label: 'Blockchain Ledger', icon: Blocks },
     {
       id: 'disputes',
@@ -355,6 +357,7 @@ export default function AdminDashboard() {
   ];
 
   const showTelemetry = activeSection === 'all' || activeSection === 'telemetry';
+  const showCorrelations = activeSection === 'all' || activeSection === 'ai-correlations';
   const showBlockchain = activeSection === 'all' || activeSection === 'blockchain';
   const showDisputeCenter = activeSection === 'all' || activeSection === 'disputes';
   const showAudit = activeSection === 'all' || activeSection === 'audit';
@@ -502,6 +505,9 @@ export default function AdminDashboard() {
           <div className="space-y-8">
             {/* Enterprise Observability: System Health & Live Telemetry */}
             {showTelemetry && <SystemHealthTelemetry />}
+
+            {/* AI/ML Recommendation Analytics: Service Correlation Matrix & Dormant Recovery */}
+            {showCorrelations && <ServiceCorrelationMatrix />}
 
             {/* Blockchain Trust & Cryptographic Integrity Panel */}
             {showBlockchain && (
